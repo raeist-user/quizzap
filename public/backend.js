@@ -73,6 +73,16 @@ let tcQSources=[];                  // [{ repo, files, start, count, questions, 
 let tcRandomize=false;              // shuffle questions before publishing
 let tcAvailFrom='';                 // ISO datetime string — when test becomes available (tcMode:'test' only)
 let tcAvailTo='';                   // ISO datetime string — when test closes (tcMode:'test' only)
+
+// ── Tag / classification system (host) ───────────────────────────────────
+const TAG_LIST = ['10th'];                       // add future tags here (and in routes.js VALID_TAGS)
+let tcTags = ['10th'];                           // visibility tags on the create-test / create-preset form (default 10th)
+let partOpen = false;                            // 👥 participation panel open?
+let partTag = (()=>{ try{ const v=localStorage.getItem('qz_part_tag'); return TAG_LIST.includes(v)?v:TAG_LIST[0]; }catch(e){ return TAG_LIST[0]; } })();
+let partData = null;                             // { participated:[], notParticipated:[] }
+let partLoading = false, partErr = '';
+let partStudent = null;                          // { id, name } while viewing one student's history
+let partHistory = null;                          // attempts list for partStudent (null = loading)
 let tcMsg='';                       // error/success message
 
 // ── SYLLABUS TEST ────────────────────────────────────────────────────────────
@@ -901,6 +911,91 @@ async function deleteUser(id, name){
   }catch(e){ showToast('Error: '+e.message,'bad'); }
 }
 
+
+// ── Tags: apply to a student ─────────────────────────────────────────────
+function sortedRegisteredUsers(){
+  // hosts pinned first, then 10th-tagged, then plain students — newest joined first inside each group
+  const rank=u=>u.role==='host'?0:((u.tags||[]).includes('10th')?1:2);
+  return registeredUsers.slice().sort((a,b)=>rank(a)-rank(b)||new Date(b.createdAt||0)-new Date(a.createdAt||0));
+}
+async function setUserTag(id, tag){
+  const tags = tag ? [tag] : [];
+  try{
+    const r=await fetch('/api/admin/users/'+id+'/tags',{method:'PATCH',headers:{'Content-Type':'application/json',Authorization:'Bearer '+authToken},body:JSON.stringify({tags})});
+    const d=await r.json();
+    if(!r.ok) throw new Error(d.error||'Failed');
+    const u=registeredUsers.find(x=>String(x.id)===String(id));
+    if(u) u.tags=d.tags||[];
+    showToast(tag?('🏷 Tagged '+tag):'Tag removed','good');
+  }catch(e){ showToast('Error: '+e.message,'bad'); }
+  refreshUsersList();
+}
+function cpResizeStage(){
+  const stage=document.getElementById('cpStage');
+  if(stage && stage.classList.contains('open') && document.documentElement.classList.contains('bottom-layout')){
+    const p=document.getElementById('cppanel-users'); if(p) stage.style.height=p.offsetHeight+'px';
+  }
+}
+function refreshUsersList(){
+  const el=document.getElementById('users-list'); if(!el) return;
+  const top=el.scrollTop;
+  el.innerHTML=usersListHTML(); el.scrollTop=top;
+  cpResizeStage();
+}
+// Single tap → tag dropdown. Hold (~0.5s) → open the profile.
+function bindUsersList(){
+  const el=document.getElementById('users-list'); if(!el || el._bound) return; el._bound=true;
+  let timer=null, fired=false, sx=0, sy=0;
+  const rowOf=t=>t.closest?.('.user-inspect-row');
+  const cancel=()=>{ clearTimeout(timer); timer=null; };
+  el.addEventListener('pointerdown',e=>{
+    const row=rowOf(e.target); if(!row) return;
+    fired=false; sx=e.clientX; sy=e.clientY; cancel();
+    timer=setTimeout(()=>{ fired=true; if(navigator.vibrate) try{navigator.vibrate(15);}catch(_){}; openInspect(row.dataset.uid); },500);
+  });
+  el.addEventListener('pointermove',e=>{ if(timer && (Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)) cancel(); });
+  ['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,cancel));
+  el.addEventListener('contextmenu',e=>{ if(rowOf(e.target)) e.preventDefault(); });
+  el.addEventListener('click',e=>{
+    const opt=e.target.closest?.('[data-tag-set]');
+    if(opt){ e.stopPropagation(); setUserTag(opt.dataset.uid, opt.dataset.tagSet); return; }
+    const row=rowOf(e.target); if(!row) return;
+    if(fired){ fired=false; return; }                 // that was a long-press, not a tap
+    if(row.dataset.role==='host') return;
+    const menu=row.parentElement.querySelector('.user-tag-menu'); if(!menu) return;
+    const wasOpen=menu.classList.contains('open');
+    el.querySelectorAll('.user-tag-menu.open').forEach(m=>m.classList.remove('open'));
+    if(!wasOpen) menu.classList.add('open');
+    cpResizeStage();
+  });
+}
+
+// ── Participation panel (👥) ─────────────────────────────────────────────
+function partSection(){ return tbSection==='syllabus' ? 'syllabus' : 'regular'; }
+async function fetchParticipation(){
+  partLoading=true; partErr=''; render();
+  try{
+    const since=new Date(); since.setHours(0,0,0,0);
+    const q='?tag='+encodeURIComponent(partTag)+'&type='+partSection()+'&since='+encodeURIComponent(since.toISOString());
+    const r=await fetch('/api/admin/tag-participation'+q,{headers:{Authorization:'Bearer '+authToken}});
+    const d=await r.json();
+    if(!r.ok) throw new Error(d.error||'Failed to load');
+    partData=d;
+  }catch(e){ partErr=e.message||'Failed to load'; partData=null; }
+  partLoading=false; render();
+}
+async function fetchPartStudentHistory(){
+  if(!partStudent) return;
+  partHistory=null; render();
+  try{
+    const r=await fetch('/api/admin/users/'+partStudent.id+'/attempts',{headers:{Authorization:'Bearer '+authToken}});
+    const d=await r.json();
+    if(!r.ok) throw new Error(d.error||'Failed');
+    partHistory=d.attempts||[];
+  }catch(e){ partHistory=[]; partErr=e.message; }
+  render();
+}
+
 function openInspect(id){
   const u = registeredUsers.find(u=>String(u.id)===String(id));
   if(!u) return;
@@ -926,7 +1021,7 @@ function inspectProfileHTML(){
         <div class="ph-name">${esc(u.name)}</div>
         <div class="ph-email">${esc(u.email)}${u.username?`<span style="color:var(--mid);margin-left:5px">· @${esc(u.username)}</span>`:''}</div>
         <div style="display:flex;align-items:center;gap:6px;margin-top:5px">
-          <span class="user-role-pill" style="background:${u.role==='host'?'#7c3aed':'#0ea5e9'}">${u.role}</span>
+          ${userTagPillHTML(u)}
           ${joined?`<span style="font-size:.68rem;color:var(--mid)">Joined ${joined}</span>`:''}
         </div>
       </div>

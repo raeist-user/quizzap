@@ -930,24 +930,44 @@ function controlPanelHTML(){
         <span class="cp-panel-title">Registered Users</span>
         <span style="font-size:.68rem;color:var(--mid)">${registeredUsers.length} account${registeredUsers.length===1?'':'s'}</span>
       </div>
-      <div style="max-height:260px;overflow-y:auto">
-        ${registeredUsers.length ? registeredUsers.map(u=>`
-          <div class="user-inspect-row" onclick="openInspect('${u.id}')">
-            <div class="user-inspect-info">
-              <div class="user-inspect-name">
-                <span class="name">${esc(u.name)}</span>
-                <span class="user-role-pill" style="background:${u.role==='host'?'#7c3aed':'#0ea5e9'}">${u.role}</span>
-              </div>
-              <div class="user-inspect-sub">${esc(u.email)}${u.username?' · @'+esc(u.username):''}</div>
-            </div>
-            <svg style="flex-shrink:0;color:var(--mid)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9,18 15,12 9,6"/></svg>
-          </div>`).join('')
-        : '<div class="req-empty">No registered users</div>'}
+      <div id="users-list" style="max-height:260px;overflow-y:auto">${usersListHTML()}
       </div>
     </div>
     </div>
   </div>`;
 }
+
+/* ── Registered Users list: 10th-tagged first, then students; newest joined first ── */
+function userTagPillHTML(u){
+  if(u.role==='host') return `<span class="user-role-pill" style="background:#7c3aed">host</span>`;
+  if((u.tags||[]).includes('10th')) return `<span class="user-role-pill" style="background:#f59e0b;color:#1f1300">10th</span>`;
+  return `<span class="user-role-pill" style="background:#0ea5e9">student</span>`;
+}
+function usersListHTML(){
+  if(!registeredUsers.length) return '<div class="req-empty">No registered users</div>';
+  return sortedRegisteredUsers().map(u=>{
+    const has10=(u.tags||[]).includes('10th');
+    return `<div class="user-row-wrap">
+      <div class="user-inspect-row" data-uid="${u.id}" data-role="${u.role}" title="Tap: tag · Hold: profile">
+        <div class="user-inspect-info">
+          <div class="user-inspect-name">
+            <span class="name">${esc(u.name)}</span>
+            ${userTagPillHTML(u)}
+          </div>
+          <div class="user-inspect-sub">${esc(u.email)}${u.username?' · @'+esc(u.username):''}</div>
+        </div>
+        <svg style="flex-shrink:0;color:var(--mid)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6,9 12,15 18,9"/></svg>
+      </div>
+      ${u.role==='host'?'':`<div class="user-tag-menu">
+        <div class="utm-label">Apply tag</div>
+        <button class="utm-opt${has10?' on':''}" data-tag-set="10th" data-uid="${u.id}">🎓 10th${has10?' <span>✓</span>':''}</button>
+        <button class="utm-opt${has10?'':' on'}" data-tag-set="" data-uid="${u.id}">Student (no tag)${has10?'':' <span>✓</span>'}</button>
+        <div class="utm-hint">Hold the row to open the profile</div>
+      </div>`}
+    </div>`;
+  }).join('');
+}
+
 /* ══════════════════════════════════════
    PARTICIPANT
 ══════════════════════════════════════ */
@@ -1510,6 +1530,14 @@ function testBoardHTML(){
         </button>
       </div>
 
+      <div>
+        <label style="font-size:.75rem;font-weight:600;color:var(--mid);display:block;margin-bottom:6px">TAGS <span style="font-weight:400;text-transform:none">(who can see this ${tcMode==='test'?'test':'preset'})</span></label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${TAG_LIST.map(t=>{ const on=tcTags.includes(t); return `<button class="btn btn-sm tc-tag-btn" data-tag="${t}" style="font-size:.78rem;font-weight:700;${on?'background:#f59e0b;border-color:#f59e0b;color:#1f1300':'background:var(--faint)'}">🎓 ${t}${on?' ✓':''}</button>`; }).join('')}
+        </div>
+        <div style="font-size:.7rem;color:var(--mid);margin-top:4px">${tcTags.length?'Visible only to students tagged '+tcTags.join(', ')+'.':'No tag selected — visible to every student.'}</div>
+      </div>
+
       <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--faint)">
         <div>
           <div style="font-size:.8rem;font-weight:600">🔀 Randomize question order</div>
@@ -1558,6 +1586,7 @@ function testBoardHTML(){
           🔔
           ${notifUnreadCount>0?`<span style="position:absolute;top:-6px;right:-6px;background:#dc2626;color:#fff;min-width:18px;height:18px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:.65rem;font-weight:800;padding:0 4px;box-shadow:0 1px 3px rgba(0,0,0,.3)">${notifUnreadCount>99?'99+':notifUnreadCount}</span>`:''}
         </button>
+        ${partBtnHTML}
         <button class="btn btn-ghost btn-sm" id="btn-syl-win-edit">${hasWindow?'✏️ Edit':'+ Set window'}</button>
       </div>
     </div>`;
@@ -1622,7 +1651,7 @@ function testBoardHTML(){
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
           <div style="flex:1;min-width:0">
             <div style="font-weight:700;font-size:.85rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</div>
-            <div style="font-size:.7rem;color:var(--mid)">${p.subject?esc(p.subject)+' · ':''}${p.questionCount||0} question${p.questionCount!==1?'s':''}${p.publishedCount?` · Published ${p.publishedCount}×`:''}</div>
+            <div style="font-size:.7rem;color:var(--mid)">${p.subject?esc(p.subject)+' · ':''}${p.questionCount||0} question${p.questionCount!==1?'s':''}${p.publishedCount?` · Published ${p.publishedCount}×`:''} · ${(p.tags||[]).length?'🎓 '+p.tags.join(', '):'👥 everyone'}</div>
           </div>
           <button class="btn btn-dark btn-sm btn-syl-publish" data-preset-id="${p._id}" style="flex-shrink:0;padding:5px 12px;font-size:.76rem">📤 Publish</button>
         </div>
@@ -1782,6 +1811,7 @@ function testBoardHTML(){
           </span>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+          <span style="font-size:.7rem;background:#fef3c7;padding:2px 7px;border-radius:12px;color:#92400e;font-weight:600">${(t.tags||[]).length?'🎓 '+t.tags.join(', '):'👥 everyone'}</span>
           ${t.timerType!=='none'?`<span style="font-size:.7rem;background:var(--faint);padding:2px 7px;border-radius:12px;color:var(--mid)">⏱ ${t.timerType==='total'?Math.round((t.timerValue||0)/60)+' min':t.timerValue+'s/Q'}</span>`:''}
           ${t.availFrom?`<span style="font-size:.7rem;background:#eef2ff;padding:2px 7px;border-radius:12px;color:#4338ca">🕒 Opens ${new Date(t.availFrom).toLocaleString('en',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</span>`:''}
           ${t.availTo?`<span style="font-size:.7rem;background:#fef2f2;padding:2px 7px;border-radius:12px;color:#b91c1c">🔒 Closes ${new Date(t.availTo).toLocaleString('en',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</span>`:''}
@@ -1894,12 +1924,89 @@ function testBoardHTML(){
     </div>`;
   }
 
+  // ── 👥 Tag participation panel — who of the chosen tag took a test today ──
+  function fmtAttemptLine(a){
+    return `${esc(a.testTitle)} · ${a.completed?`${a.score}/${a.total}`:'in progress'}`;
+  }
+  function partPanelHTML(){
+    if(!partOpen) return '';
+    const sec = partSection();
+    const secLabel = sec==='syllabus' ? 'Syllabus' : 'Regular';
+    const head = (title, backBtn) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:1.5px solid var(--line);background:var(--faint);flex-shrink:0">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0">${backBtn||''}<span style="font-weight:700;font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${title}</span></div>
+        <div style="display:flex;gap:6px;flex-shrink:0">
+          ${backBtn?'':'<button class="btn btn-ghost btn-sm" id="btn-part-refresh" style="font-size:.72rem">↻</button>'}
+          <button class="btn btn-ghost btn-sm" id="btn-part-close" style="font-size:.72rem">✕ Close</button>
+        </div>
+      </div>`;
+    // ── one student's overall history ──
+    if(partStudent){
+      const h = partHistory;
+      const done = (h||[]).filter(a=>a.completed);
+      const avg = done.length ? Math.round(done.reduce((s,a)=>s+(a.total?a.score/a.total*100:0),0)/done.length) : null;
+      const days = new Set((h||[]).map(a=>new Date(a.at).toDateString())).size;
+      const rows = h===null ? '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>'
+        : !h.length ? '<div style="padding:40px;text-align:center;color:var(--mid);font-size:.85rem">No test participation yet.</div>'
+        : h.map(a=>`<div style="border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:var(--white)">
+            <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+              <div style="min-width:0">
+                <div style="font-weight:700;font-size:.82rem">${esc(a.testTitle)}</div>
+                <div style="font-size:.68rem;color:var(--mid);margin-top:2px">${new Date(a.at).toLocaleString('en',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
+                  · <span style="font-weight:700;color:${a.type==='syllabus'?'#4338ca':'#0f766e'}">${a.type==='syllabus'?'Syllabus':'Regular'}</span>${a.archived?' · retaken':''}</div>
+              </div>
+              <div style="text-align:right;flex-shrink:0">
+                ${a.completed?`<div style="font-weight:700;font-size:.9rem">${a.score}<span style="font-size:.7rem;font-weight:400;color:var(--mid)">/${a.total}</span></div>
+                <div style="font-size:.66rem;color:var(--mid)">${a.correct}✓ ${a.incorrect}✗ ${a.skipped} skip</div>`
+                :'<span style="font-size:.68rem;font-weight:700;color:#b45309;background:#fef3c7;padding:2px 7px;border-radius:10px">in progress</span>'}
+              </div>
+            </div>
+          </div>`).join('');
+      return `<div style="position:absolute;inset:0;background:var(--white);z-index:30;display:flex;flex-direction:column">
+        ${head('👤 '+esc(partStudent.name),'<button class="btn btn-ghost btn-sm" id="btn-part-back" style="padding:4px 8px">←</button>')}
+        ${h&&h.length?`<div style="display:flex;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);flex-shrink:0">
+          <div style="flex:1;text-align:center;background:var(--faint);border-radius:8px;padding:6px"><div style="font-weight:800">${h.length}</div><div style="font-size:.66rem;color:var(--mid)">attempts</div></div>
+          <div style="flex:1;text-align:center;background:var(--faint);border-radius:8px;padding:6px"><div style="font-weight:800">${days}</div><div style="font-size:.66rem;color:var(--mid)">active days</div></div>
+          <div style="flex:1;text-align:center;background:var(--faint);border-radius:8px;padding:6px"><div style="font-weight:800">${avg===null?'–':avg+'%'}</div><div style="font-size:.66rem;color:var(--mid)">avg score</div></div>
+        </div>`:''}
+        <div style="flex:1;overflow-y:auto;padding:10px 14px">${rows}</div>
+      </div>`;
+    }
+    // ── tag window: participated today / didn't ──
+    const d = partData;
+    const studentRow = (s, p) => `<div class="part-row" data-sid="${s.id}" data-sname="${esc(s.name)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;border:1.5px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:6px;cursor:pointer;background:var(--white)">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:700;font-size:.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.name)}${s.username?` <span style="font-weight:400;color:var(--mid);font-size:.7rem">@${esc(s.username)}</span>`:''}</div>
+          ${p?`<div style="font-size:.7rem;color:var(--mid);margin-top:2px">${s.attempts.map(fmtAttemptLine).join('<br>')}</div>`:''}
+        </div>
+        <span style="color:var(--mid);font-size:.8rem">›</span>
+      </div>`;
+    const body = partLoading ? '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>'
+      : partErr ? `<div style="padding:30px;text-align:center;color:#b91c1c;font-size:.85rem">${esc(partErr)}</div>`
+      : !d ? ''
+      : `<div style="font-size:.74rem;font-weight:700;color:#15803d;margin-bottom:6px">✅ PARTICIPATED TODAY (${d.participated.length})</div>
+        ${d.participated.length?d.participated.map(s=>studentRow(s,true)).join(''):'<div style="font-size:.78rem;color:var(--mid);padding:4px 0 10px">Nobody yet.</div>'}
+        <div style="font-size:.74rem;font-weight:700;color:#b91c1c;margin:12px 0 6px">⏳ DIDN'T PARTICIPATE (${d.notParticipated.length})</div>
+        ${d.notParticipated.length?d.notParticipated.map(s=>studentRow(s,false)).join(''):'<div style="font-size:.78rem;color:var(--mid);padding:4px 0">Everyone participated 🎉</div>'}`;
+    return `<div style="position:absolute;inset:0;background:var(--white);z-index:30;display:flex;flex-direction:column">
+      ${head('👥 '+secLabel+' participation')}
+      <div style="display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line);flex-shrink:0;overflow-x:auto;align-items:center">
+        ${TAG_LIST.map(t=>`<button class="btn btn-sm part-tag-btn" data-tag="${t}" style="flex-shrink:0;padding:5px 12px;font-size:.76rem;font-weight:700;${partTag===t?'background:#f59e0b;border-color:#f59e0b;color:#1f1300':'background:var(--faint);color:var(--mid)'}">🎓 ${t}</button>`).join('')}
+        <span style="font-size:.7rem;color:var(--mid);margin-left:auto;flex-shrink:0">Tap a student for history</span>
+      </div>
+      <div style="flex:1;overflow-y:auto;padding:10px 14px">${body}</div>
+    </div>`;
+  }
+  const partBtnHTML = `<button class="btn btn-ghost btn-sm" id="btn-part-open" title="Tag participation" style="padding:6px 10px">👥</button>`;
+
   return `<div id="test-board-overlay" style="position:fixed;inset:0;background:var(--white);z-index:500;display:flex;flex-direction:column;overflow:hidden">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:2px solid var(--line);background:var(--faint);flex-shrink:0">
       <span style="font-weight:700;font-size:.95rem;display:flex;align-items:center;gap:8px">
         📋 Test Board${tbSection==='regular'?' — Regular':tbSection==='syllabus'?' — Syllabus':''}
       </span>
-      <button class="btn btn-ghost btn-sm" id="btn-test-board-close">✕ Close</button>
+      <div style="display:flex;align-items:center;gap:8px">
+        ${tbSection==='regular'?partBtnHTML:''}
+        <button class="btn btn-ghost btn-sm" id="btn-test-board-close">✕ Close</button>
+      </div>
     </div>
     ${tbSection==='regular'?`<div style="display:flex;border-bottom:1.5px solid var(--line);flex-shrink:0">
       <button class="btn" id="btn-tb-tab-create" style="flex:1;border:none;border-radius:0;padding:10px;font-size:.82rem;font-weight:600;border-bottom:3px solid ${testBoardTab==='create'?'#6366f1':'transparent'};color:${testBoardTab==='create'?'#4338ca':'var(--mid)'}">✏️ Create Test</button>
@@ -1912,6 +2019,7 @@ function testBoardHTML(){
       ${tbSection==='regular' ? rescheduleOverlayHTML() : ''}
       ${tbSection==='syllabus' ? notifPanelHTML() : ''}
     </div>
+    ${partPanelHTML()}
   </div>`;
 }
 
@@ -3572,6 +3680,7 @@ function attach(){
   document.querySelectorAll('[data-ur-reject]').forEach(el=>{
     el.addEventListener('click',()=>rejectUpdateReq(el.dataset.urReject));
   });
+  bindUsersList();
   // Registered Users panel — delete
   document.querySelectorAll('[data-user-delete]').forEach(el=>{
     el.addEventListener('click',()=>deleteUser(el.dataset.userDelete, el.dataset.userName));
@@ -3600,7 +3709,7 @@ function attach(){
     testBoardOpen=true; testBoardTab='create';
     testHistory=null; testHistoryError=null; testViewId=null; testViewAttempts=null; testAttemptDetail=null;
     tcMode='test'; tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-    tcQSources=[]; tcQLimit=0; tcRandomize=false; ({from:tcAvailFrom, to:tcAvailTo}=loadLastAvail()); tcMsg='';
+    tcQSources=[]; tcQLimit=0; tcRandomize=false; tcTags=['10th']; partOpen=false; partStudent=null; ({from:tcAvailFrom, to:tcAvailTo}=loadLastAvail()); tcMsg='';
   }
   on('btn-tb-home-regular', ()=>{
     openTestBoardBase(); tbSection='regular'; render(); fetchTestHistory();
@@ -3612,7 +3721,7 @@ function attach(){
     render();
     fetchPresets(); fetchSylWindow(); fetchNotifCount();
   });
-  on('btn-test-board-close', ()=>{ testBoardOpen=false; testRescheduleId=null; testRescheduleMsg=''; notifOpen=false; sylSheet=null; render(); });
+  on('btn-test-board-close', ()=>{ testBoardOpen=false; partOpen=false; partStudent=null; testRescheduleId=null; testRescheduleMsg=''; notifOpen=false; sylSheet=null; render(); });
   on('btn-tb-tab-create', ()=>{ testBoardTab='create'; render(); });
   on('btn-tb-tab-history', ()=>{ testBoardTab='history'; render(); fetchTestHistory(); });
   on('btn-retry-history', ()=>{ fetchTestHistory(); });
@@ -3638,6 +3747,18 @@ function attach(){
 
   // ── Notifications (host) ─────────────────────────────────────────────────────
   on('btn-notif-open', ()=>{ notifOpen=true; render(); fetchNotifications(); });
+  // ── 👥 tag participation (Regular header + Syllabus bar) ──
+  on('btn-part-open', ()=>{ partOpen=true; partStudent=null; partHistory=null; partData=null; fetchParticipation(); });
+  on('btn-part-close', ()=>{ partOpen=false; partStudent=null; render(); });
+  on('btn-part-refresh', ()=>fetchParticipation());
+  on('btn-part-back', ()=>{ partStudent=null; partHistory=null; render(); });
+  document.querySelectorAll('.part-tag-btn').forEach(b=>b.addEventListener('click',()=>{
+    partTag=b.dataset.tag; try{ localStorage.setItem('qz_part_tag',partTag); }catch(e){}
+    fetchParticipation();
+  }));
+  document.querySelectorAll('.part-row').forEach(row=>row.addEventListener('click',()=>{
+    partStudent={ id:row.dataset.sid, name:row.dataset.sname }; fetchPartStudentHistory();
+  }));
   on('btn-notif-close', ()=>{ notifOpen=false; render(); });
   on('btn-notif-mark-all', async ()=>{
     try{
@@ -3677,7 +3798,7 @@ function attach(){
   on('btn-syl-create-open', ()=>{
     tcMode='preset-new'; sylEditingPresetId=null;
     tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-    tcQSources=[]; tcQLimit=0; tcRandomize=false; tcMsg='';
+    tcQSources=[]; tcQLimit=0; tcRandomize=false; tcTags=['10th']; tcMsg='';
     render();
   });
   on('btn-pc-back-list', ()=>{ tcMode='test'; sylEditingPresetId=null; tcMsg=''; render(); });
@@ -3710,7 +3831,7 @@ function attach(){
       tcMode='preset-edit'; sylEditingPresetId=id;
       tcTitle=full.title||''; tcSubject=full.subject||'';
       tcTimerType=full.timerType||'none'; tcTimerValue=full.timerValue||0;
-      tcRandomize=!!full.randomize; tcMsg='';
+      tcRandomize=!!full.randomize; tcTags=Array.isArray(full.tags)?full.tags.slice():[]; tcMsg='';
       // Preset editing keeps whatever question sources are already baked in —
       // re-picking from GitHub replaces them, same as regular test creation.
       tcQSources = full.questions?.length ? [{
@@ -3843,6 +3964,9 @@ function attach(){
   }));
   // Randomize toggle
   on('btn-tc-randomize', ()=>{ tcRandomize=!tcRandomize; render(); });
+  document.querySelectorAll('.tc-tag-btn').forEach(b=>b.addEventListener('click',()=>{
+    const t=b.dataset.tag; tcTags = tcTags.includes(t) ? tcTags.filter(x=>x!==t) : [...tcTags,t]; render();
+  }));
   // Availability pickers
   document.getElementById('tc-avail-from')?.addEventListener('change',e=>{ tcAvailFrom=e.target.value; });
   document.getElementById('tc-avail-to')?.addEventListener('change',e=>{ tcAvailTo=e.target.value; });
@@ -3922,7 +4046,7 @@ function attach(){
     const commonFields = {
       title:titleVal, subject:subjectVal,
       timerType:tcTimerType, timerValue:timerVal,
-      questions:allQs, randomize:tcRandomize,
+      questions:allQs, randomize:tcRandomize, tags:tcTags.slice(),
       sourceRepo:tcQSources[0]?.repo||'',
       sourceFiles:tcQSources.flatMap(s=>s.files||[]),
       sourceStart:tcQSources[0]?.start||0,
@@ -3943,7 +4067,7 @@ function attach(){
         },true);
         tcMsg='✓ Test published!';
         tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-        tcQSources=[]; tcQLimit=0; tcRandomize=false; ({from:tcAvailFrom, to:tcAvailTo}=loadLastAvail());
+        tcQSources=[]; tcQLimit=0; tcRandomize=false; tcTags=['10th']; ({from:tcAvailFrom, to:tcAvailTo}=loadLastAvail());
         await fetchTestHistory();
         testBoardTab='history';
       }catch(e){ tcMsg=e.message||'Failed to publish'; }
@@ -3963,7 +4087,7 @@ function attach(){
       }
       tcMode='test'; sylEditingPresetId=null;
       tcTitle=''; tcSubject=''; tcTimerType='none'; tcTimerValue=0;
-      tcQSources=[]; tcQLimit=0; tcRandomize=false; tcMsg='';
+      tcQSources=[]; tcQLimit=0; tcRandomize=false; tcTags=['10th']; tcMsg='';
       await fetchPresets();
     }catch(e){ tcMsg=e.message||'Failed to save preset'; render(); }
   });
