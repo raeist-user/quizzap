@@ -18,6 +18,10 @@ const userSchema = new mongoose.Schema({
   password:    { type: String, required: true },
   role:        { type: String, enum: ['student','host'], default: 'student' },
   status:      { type: String, enum: ['pending','approved'], default: 'approved' },
+  // Host-assigned classification tags (currently only '10th'). Untagged
+  // students are plain "student". Tagged students get priority in the host's
+  // user list and only see tests that carry a matching tag.
+  tags:        { type: [String], default: [] },
   createdAt:   { type: Date, default: Date.now },
 });
 const User = mongoose.model('User', userSchema);
@@ -141,6 +145,10 @@ const plannedTestSchema = new mongoose.Schema({
   sourceFiles:  [{ type: String }],
   sourceStart:  { type: Number, default: 0 },         // nth question start index
   sourceCount:  { type: Number, default: 0 },
+  // Visibility tags — a test is only shown to students who hold at least one
+  // of these tags. Defaults to ['10th']. An EMPTY list means "everyone".
+  // (Tests created before tags existed have no field at all → also everyone.)
+  tags:        { type: [String], default: ['10th'] },
   status:       { type: String, enum: ['active','closed'], default: 'active' },
   // Scheduling window — test is only startable once availFrom has passed
   // (if set) and before availTo (if set). Null means no restriction on that
@@ -170,6 +178,10 @@ const testPresetSchema = new mongoose.Schema({
     chapter: { type: String, default: '' },
   }],
   randomize:   { type: Boolean, default: false }, // re-shuffled fresh on every Publish
+  // Visibility tags — a test is only shown to students who hold at least one
+  // of these tags. Defaults to ['10th']. An EMPTY list means "everyone".
+  // (Tests created before tags existed have no field at all → also everyone.)
+  tags:        { type: [String], default: ['10th'] },
   // Which SyllabusFolder this preset is filed in (null = top level / unfiled).
   // Tests published from the preset inherit its folder LIVE (looked up via
   // presetId at read time), so moving a preset also moves its live tests.

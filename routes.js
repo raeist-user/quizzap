@@ -31,6 +31,35 @@ function requireHost(req, res, next) {
   } catch { res.status(401).json({ error: 'Invalid token' }); }
 }
 
+
+// ── TAG HELPERS ───────────────────────────────────────────────────────────────
+// Only '10th' exists today; add more strings here later to extend the system.
+const VALID_TAGS = ['10th'];
+function cleanTags(arr) {
+  if (!Array.isArray(arr)) return [];
+  return [...new Set(arr.map(t => String(t).trim()).filter(t => VALID_TAGS.includes(t)))];
+}
+// Mongo filter: tests this student may see. No/empty tags on the test = everyone.
+function tagVisibleFilter(studentTags) {
+  return { $or: [
+    { tags: { $exists: false } },
+    { tags: { $size: 0 } },
+    { tags: { $in: studentTags || [] } },
+  ]};
+}
+function testVisibleToTags(test, studentTags) {
+  const t = test.tags;
+  if (!Array.isArray(t) || !t.length) return true;
+  return t.some(x => (studentTags || []).includes(x));
+}
+async function testMetaMap(ids) {
+  const rows = await PlannedTest.aggregate([
+    { $match: { _id: { $in: ids } } },
+    { $project: { title: 1, subject: 1, type: 1, qc: { $size: { $ifNull: ['$questions', []] } } } },
+  ]);
+  return new Map(rows.map(x => [x._id.toString(), x]));
+}
+
 // ── SYLLABUS WINDOW HELPERS ───────────────────────────────────────────────────
 // fromTime/toTime are "HH:MM" 24h wall-clock strings (no date), compared
 // against the server's current local time-of-day. Wraps past midnight when
@@ -464,6 +493,7 @@ function initRoutes(app) {
       res.json({ users: users.map(u => ({
         id: u._id, name: u.name, email: u.email || '', username: u.username || '',
         role: u.role, status: u.status, createdAt: u.createdAt,
+        tags: u.tags || [],
       }))});
     } catch (e) { res.status(500).json({ error: 'Failed' }); }
   });
@@ -498,6 +528,74 @@ function initRoutes(app) {
       if (!user) return res.status(404).json({ error: 'User not found' });
       res.json({ ok: true, role: user.role });
     } catch (e) { res.status(500).json({ error: 'Failed to update role' }); }
+  });
+
+  // ── Host: set a student's tags (replaces the whole list) ────────────────────
+  app.patch('/api/admin/users/:id/tags', requireHost, async (req, res) => {
+    try {
+      if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'User not found' });
+      const tags = cleanTags(req.body?.tags);
+      const user = await User.findByIdAndUpdate(req.params.id, { tags }, { new: true }).select('-password');
+      if (!user) return res.status(404).json({ error: 'User not found' });
+      res.json({ ok: true, tags: user.tags || [] });
+    } catch (e) { res.status(500).json({ error: 'Failed to update tags' }); }
+  });
+
+  // ── Host: who of a tag participated "today" (since = client's local midnight)
+  //    ?tag=10th&type=syllabus|regular&since=<ISO> ────────────────────────────
+  app.get('/api/admin/tag-participation', requireHost, async (req, res) => {
+    try {
+      const tag = String(req.query.tag || '');
+      if (!VALID_TAGS.includes(tag)) return res.status(400).json({ error: 'Unknown tag' });
+      const type = req.query.type === 'syllabus' ? 'syllabus' : 'regular';
+      let since = new Date(req.query.since);
+      if (isNaN(since.getTime())) { since = new Date(); since.setHours(0, 0, 0, 0); }
+
+      const students = await User.find({ tags: tag, role: 'student' }).select('name username createdAt').lean();
+      const ids = students.map(s => s._id);
+      const attempts = await TestAttempt.find({ userId: { $in: ids }, startedAt: { $gte: since } })
+        .select('testId userId score correct incorrect skipped completed startedAt submittedAt').lean();
+      const meta = await testMetaMap([...new Set(attempts.map(a => a.testId.toString()))].map(id => new mongoose.Types.ObjectId(id)));
+
+      const byUser = new Map();
+      for (const a of attempts) {
+        const t = meta.get(a.testId.toString());
+        if (!t) continue;
+        if ((t.type === 'syllabus') !== (type === 'syllabus')) continue;
+        if (!byUser.has(a.userId.toString())) byUser.set(a.userId.toString(), []);
+        byUser.get(a.userId.toString()).push({
+          testTitle: t.title, score: a.score || 0, total: t.qc, completed: !!a.completed,
+          at: a.submittedAt || a.startedAt,
+        });
+      }
+      const participated = [], notParticipated = [];
+      students.sort((a, b) => a.name.localeCompare(b.name));
+      for (const s of students) {
+        const row = { id: s._id, name: s.name, username: s.username || '' };
+        const list = byUser.get(s._id.toString());
+        if (list) participated.push({ ...row, attempts: list }); else notParticipated.push(row);
+      }
+      res.json({ tag, type, participated, notParticipated });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ── Host: one student's overall test-participation history ─────────────────
+  app.get('/api/admin/users/:id/attempts', requireHost, async (req, res) => {
+    try {
+      if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'User not found' });
+      const attempts = await TestAttempt.find({ userId: req.params.id })
+        .select('testId score correct incorrect skipped completed startedAt submittedAt archived autoSubmitted')
+        .sort({ startedAt: -1 }).limit(300).lean();
+      const meta = await testMetaMap([...new Set(attempts.map(a => a.testId.toString()))].map(id => new mongoose.Types.ObjectId(id)));
+      res.json({ attempts: attempts.map(a => {
+        const t = meta.get(a.testId.toString()) || {};
+        return {
+          id: a._id, testTitle: t.title || '(deleted test)', type: t.type === 'syllabus' ? 'syllabus' : 'regular',
+          score: a.score || 0, total: t.qc || 0, correct: a.correct || 0, incorrect: a.incorrect || 0, skipped: a.skipped || 0,
+          completed: !!a.completed, archived: !!a.archived, at: a.submittedAt || a.startedAt,
+        };
+      })});
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   // ── NOTICE ──────────────────────────────────────────────────────────────────
@@ -748,7 +846,7 @@ function initRoutes(app) {
     try {
       const { title, subject, timerType, timerValue, questions,
               sourceRepo, sourceFiles, sourceStart, sourceCount,
-              availFrom, availTo } = req.body;
+              availFrom, availTo, tags } = req.body;
       if (!title?.trim()) return res.status(400).json({ error: 'Title required' });
       if (!questions?.length) return res.status(400).json({ error: 'No questions provided' });
       const from = availFrom ? new Date(availFrom) : null;
@@ -761,6 +859,7 @@ function initRoutes(app) {
         timerType: timerType||'none', timerValue: timerValue||0,
         questions, sourceRepo, sourceFiles, sourceStart, sourceCount,
         availFrom: from, availTo: to,
+        tags: Array.isArray(tags) ? cleanTags(tags) : undefined,   // undefined → schema default ['10th']
         createdBy: req.user.id,
       });
       res.json({ ok: true, test });
@@ -805,7 +904,7 @@ function initRoutes(app) {
   app.post('/api/presets', requireHost, async (req, res) => {
     try {
       const { title, subject, timerType, timerValue, questions, randomize,
-              sourceRepo, sourceFiles, sourceStart, sourceCount, folderId } = req.body;
+              sourceRepo, sourceFiles, sourceStart, sourceCount, folderId, tags } = req.body;
       if (!title?.trim()) return res.status(400).json({ error: 'Title required' });
       if (!questions?.length) return res.status(400).json({ error: 'No questions provided' });
       const folder = await resolveFolderId(folderId);
@@ -814,6 +913,7 @@ function initRoutes(app) {
         title: title.trim(), subject: (subject||'').trim(),
         timerType: timerType||'none', timerValue: timerValue||0,
         questions, randomize: !!randomize,
+        tags: Array.isArray(tags) ? cleanTags(tags) : undefined,
         sourceRepo, sourceFiles, sourceStart, sourceCount,
         folderId: folder.id,
         createdBy: req.user.id,
@@ -865,7 +965,7 @@ function initRoutes(app) {
   app.put('/api/presets/:id', requireHost, async (req, res) => {
     try {
       const { title, subject, timerType, timerValue, questions, randomize,
-              sourceRepo, sourceFiles, sourceStart, sourceCount } = req.body;
+              sourceRepo, sourceFiles, sourceStart, sourceCount, tags } = req.body;
       const preset = await TestPreset.findById(req.params.id);
       if (!preset) return res.status(404).json({ error: 'Preset not found' });
       if (title !== undefined) preset.title = title.trim();
@@ -874,6 +974,7 @@ function initRoutes(app) {
       if (timerValue !== undefined) preset.timerValue = timerValue;
       if (Array.isArray(questions) && questions.length) preset.questions = questions;
       if (randomize !== undefined) preset.randomize = !!randomize;
+      if (Array.isArray(tags)) preset.tags = cleanTags(tags);
       if (sourceRepo !== undefined) preset.sourceRepo = sourceRepo;
       if (Array.isArray(sourceFiles)) preset.sourceFiles = sourceFiles;
       if (sourceStart !== undefined) preset.sourceStart = sourceStart;
@@ -960,6 +1061,7 @@ function initRoutes(app) {
         title: preset.title, subject: preset.subject,
         timerType: preset.timerType, timerValue: preset.timerValue,
         type: 'syllabus', presetId: preset._id,
+        tags: Array.isArray(preset.tags) ? preset.tags : [],   // legacy presets (no field) stay visible to everyone
         questions,
         sourceRepo: preset.sourceRepo, sourceFiles: preset.sourceFiles,
         sourceStart: preset.sourceStart, sourceCount: preset.sourceCount,
@@ -1070,11 +1172,19 @@ function initRoutes(app) {
       // in the raw DB doc (schema defaults don't apply to .lean() reads), so
       // match "regular" as "not syllabus" rather than an exact equality.
       const query = { status: 'active', type: type === 'syllabus' ? 'syllabus' : { $ne: 'syllabus' } };
+      const and = [];
       if (type === 'regular') {
         // Still show tests scheduled to start in the future (so the client can
         // render a countdown) — only fully hide ones whose end time has passed.
-        query.$or = [{ availTo: null }, { availTo: { $gte: now } }];
+        and.push({ $or: [{ availTo: null }, { availTo: { $gte: now } }] });
       }
+      // Tag visibility: students only see tests carrying one of their tags
+      // (or untagged/legacy tests). Hosts previewing the list see everything.
+      if (req.user.role !== 'host') {
+        const me = await User.findById(req.user.id).select('tags').lean();
+        and.push(tagVisibleFilter(me?.tags || []));
+      }
+      if (and.length) query.$and = and;
       const tests = await PlannedTest.find(query)
         .select('title subject timerType timerValue questions createdAt sourceRepo availFrom availTo type' + (type === 'syllabus' ? ' presetId' : ''))
         .lean();
@@ -1196,6 +1306,10 @@ function initRoutes(app) {
         });
       }
 
+      if (req.user.role !== 'host') {
+        const me = await User.findById(req.user.id).select('tags').lean();
+        if (!testVisibleToTags(test, me?.tags || [])) return res.status(403).json({ error: 'This test is not available for your group' });
+      }
       const now = new Date();
       if (test.availFrom && now < new Date(test.availFrom)) {
         return res.status(403).json({ error: 'This test hasn\'t started yet', availFrom: test.availFrom });
