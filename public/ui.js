@@ -601,22 +601,21 @@ function atTestHTML(){
     </div>`;
   }
 
-  // Progress bubbles
-  const bubbles = Array.from({length:total},(_,i)=>{
-    const isDone=atAnswers[i]!==null&&atAnswers[i]!==undefined;
-    const isCorrect=isDone && atAnswers[i]===atTest.questions[i].correct;
-    const isCur=i===atQIdx;
-    const bg=isDone?(isCorrect?'#16a34a':'#ef4444'):isCur?'#6366f1':'var(--line)';
-    return `<div style="width:${isCur?'9px':'6px'};height:${isCur?'9px':'6px'};border-radius:50%;background:${bg};flex-shrink:0;transition:all .15s"></div>`;
-  }).join('');
+  // Line progress bar + live ✓ / ✗ tally, as in Self Quiz. A question that
+  // timed out unanswered counts as neither.
+  const correctCount = atAnswers.filter((a,i)=>a!==null&&a!==undefined&&a===atTest.questions[i]?.correct).length;
+  const wrongCount   = answered - correctCount;
+  const pct     = (atQIdx+1)/total*100;
+  const prevPct = revealed ? pct : atQIdx/total*100; // slide only when a new question appears
+  const bump    = ok => revealed && atRevealData.isCorrect===ok ? ' bump' : '';
 
   return `<div style="position:fixed;inset:0;background:var(--white);z-index:500;display:flex;flex-direction:column;overflow:hidden">
     <div style="flex-shrink:0;border-bottom:1.5px solid var(--line);background:var(--faint);padding:7px 13px">
-      <div style="display:flex;align-items:center;justify-content:space-between">
-        <span class="small muted">Q${atQIdx+1}/${total}</span>
-        <span class="small muted">Answered: <strong style="color:${answered===total?'#16a34a':'var(--ink)'}">${answered}/${total}</strong></span>
+      <div class="at-head">
+        <span class="at-count">Question ${atQIdx+1} / ${total}</span>
+        <span class="at-tally" aria-live="polite"><span class="at-ok${bump(true)}">✓ ${correctCount}</span><span class="at-no${bump(false)}">✗ ${wrongCount}</span></span>
       </div>
-      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:6px">${bubbles}</div>
+      <div class="at-progress" role="progressbar" aria-valuemin="1" aria-valuemax="${total}" aria-valuenow="${atQIdx+1}"><div style="width:${pct}%;--from:${prevPct}%"></div></div>
     </div>
     ${timerSection}
     <div class="page" style="overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1">
