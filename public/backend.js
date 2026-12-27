@@ -151,6 +151,8 @@ let atStartTime    = 0;            // ms anchor — server startedAt
 let atQStartTime   = 0;            // ms anchor — current question start
 let atQPausedElapsed = 0;          // ms elapsed when timer was paused (answer selected)
 let atAutoAdvancing= false;        // blocks input during reveal+advance
+let atNextHandle   = null;         // pending auto-advance after an answer
+let userMenuOpen   = null;         // id of the user whose tag dropdown is open
 let atRevealData   = null;         // {chosen, correct, isCorrect} during reveal
 let atBeepedSeconds= new Set();    // which countdown seconds have been beeped
 
@@ -196,7 +198,7 @@ function atTimerRAF(){
     // fixed multiple of the test start — so unused time from an earlier
     // question can never bleed into this one's countdown.
     const elapsed = atAutoAdvancing
-      ? atQPausedElapsed / 1000          // frozen during 3 s reveal
+      ? atQPausedElapsed / 1000          // frozen during the reveal
       : (Date.now()-atQStartTime)/1000;
     const rem=Math.max(0,(atTest.timerValue||0)-elapsed);
     pct=rem/(atTest.timerValue||1)*100;
@@ -942,7 +944,7 @@ function refreshUsersList(){
   el.innerHTML=usersListHTML(); el.scrollTop=top;
   cpResizeStage();
 }
-// Single tap → tag dropdown. Hold (~0.5s) → open the profile.
+// Single tap → tag dropdown. Hold (~0.5s) or "View profile" → open the profile.
 function bindUsersList(){
   const el=document.getElementById('users-list'); if(!el || el._bound) return; el._bound=true;
   let timer=null, fired=false, sx=0, sy=0;
@@ -955,17 +957,30 @@ function bindUsersList(){
   });
   el.addEventListener('pointermove',e=>{ if(timer && (Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)) cancel(); });
   ['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,cancel));
+  el.addEventListener('keydown',e=>{ if((e.key==='Enter'||e.key===' ') && e.target.matches?.('.user-inspect-row')){ e.preventDefault(); fired=false; e.target.click(); } });
   el.addEventListener('contextmenu',e=>{ if(rowOf(e.target)) e.preventDefault(); });
   el.addEventListener('click',e=>{
     const opt=e.target.closest?.('[data-tag-set]');
-    if(opt){ e.stopPropagation(); setUserTag(opt.dataset.uid, opt.dataset.tagSet); return; }
+    if(opt){ e.stopPropagation(); if(!opt.classList.contains('on')) setUserTag(opt.dataset.uid, opt.dataset.tagSet); return; }
+    const prof=e.target.closest?.('[data-profile]');
+    if(prof){ e.stopPropagation(); openInspect(prof.dataset.profile); return; }
     const row=rowOf(e.target); if(!row) return;
     if(fired){ fired=false; return; }                 // that was a long-press, not a tap
     if(row.dataset.role==='host') return;
-    const menu=row.parentElement.querySelector('.user-tag-menu'); if(!menu) return;
-    const wasOpen=menu.classList.contains('open');
-    el.querySelectorAll('.user-tag-menu.open').forEach(m=>m.classList.remove('open'));
-    if(!wasOpen) menu.classList.add('open');
+    const wrap=row.parentElement;
+    if(!wrap.querySelector('.user-tag-menu')) return;
+    const open=!wrap.classList.contains('open');
+    userMenuOpen = open ? row.dataset.uid : null;   // survives list refreshes
+    el.querySelectorAll('.user-row-wrap').forEach(w=>{
+      const on=open && w===wrap, m=w.querySelector('.user-tag-menu');
+      if(!m) return;
+      w.classList.toggle('open',on); m.hidden=!on;
+      w.querySelector('.user-inspect-row').setAttribute('aria-expanded',on);
+    });
+    if(open){ // keep the whole dropdown inside the scrolling list
+      const over=wrap.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom;
+      if(over>0) el.scrollTop+=over;
+    }
     cpResizeStage();
   });
 }

@@ -539,7 +539,7 @@ function testLbOverlayHTML(){
 /* ── Test Taking Interface ──────────────────────────────────────────────────── */
 // Selecting an option immediately reveals correct/wrong (green/red + a sound),
 // matching live-quiz style. The report button stays visible the whole time,
-// including during the 3 s pause before the next question loads automatically.
+// including during the pause before the next question loads automatically.
 // See atAdvanceQuestion / atPersistProgress below.
 function atTestHTML(){
   if(!atTest) return '';
@@ -625,13 +625,17 @@ function atTestHTML(){
       ${notice}
       ${reportRow}
     </div>
+    ${revealed && atTest.type==='syllabus' ? `<div style="flex-shrink:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));border-top:1.5px solid var(--line);background:var(--white)">
+      <button class="btn btn-dark btn-lg" id="btn-at-next" style="width:100%;justify-content:center">${atQIdx<total-1?'Next question':'Submit test'}</button>
+    </div>` : ''}
   </div>`;
 }
 
 // Moves from the current question to the next (or submits, if this was the
-// last one). Shared by: the 3 s post-answer pause, and a per-question timer
+// last one). Shared by: the post-answer pause, the syllabus Next button, and a per-question timer
 // running out with nothing chosen.
 function atAdvanceQuestion(){
+  clearTimeout(atNextHandle); atNextHandle=null; // a manual Next must not be followed by the timed one
   if(!atTest) return;
   atAutoAdvancing = false;
   atQPausedElapsed = 0;
@@ -947,22 +951,22 @@ function usersListHTML(){
   if(!registeredUsers.length) return '<div class="req-empty">No registered users</div>';
   return sortedRegisteredUsers().map(u=>{
     const has10=(u.tags||[]).includes('10th');
-    return `<div class="user-row-wrap">
-      <div class="user-inspect-row" data-uid="${u.id}" data-role="${u.role}" title="Tap: tag · Hold: profile">
+    const open=u.role!=='host' && String(u.id)===String(userMenuOpen);
+    const seg=(tag,label,on)=>`<button type="button" class="utm-opt${on?' on':''}" aria-pressed="${on}" data-tag-set="${tag}" data-uid="${u.id}">${label}</button>`;
+    return `<div class="user-row-wrap${open?' open':''}">
+      <div class="user-inspect-row" data-uid="${u.id}" data-role="${u.role}"${u.role==='host'?'':` role="button" tabindex="0" aria-expanded="${open}"`}>
         <div class="user-inspect-info">
           <div class="user-inspect-name">
             <span class="name">${esc(u.name)}</span>
             ${userTagPillHTML(u)}
           </div>
-          <div class="user-inspect-sub">${esc(u.email)}${u.username?' · @'+esc(u.username):''}</div>
+          <div class="user-inspect-sub">${esc(u.email)}${u.username?(u.email?' · ':'')+'@'+esc(u.username):''}</div>
         </div>
-        <svg style="flex-shrink:0;color:var(--mid)" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6,9 12,15 18,9"/></svg>
+        ${u.role==='host'?'':`<svg class="utm-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6,9 12,15 18,9"/></svg>`}
       </div>
-      ${u.role==='host'?'':`<div class="user-tag-menu">
-        <div class="utm-label">Apply tag</div>
-        <button class="utm-opt${has10?' on':''}" data-tag-set="10th" data-uid="${u.id}">🎓 10th${has10?' <span>✓</span>':''}</button>
-        <button class="utm-opt${has10?'':' on'}" data-tag-set="" data-uid="${u.id}">Student (no tag)${has10?'':' <span>✓</span>'}</button>
-        <div class="utm-hint">Hold the row to open the profile</div>
+      ${u.role==='host'?'':`<div class="user-tag-menu"${open?'':' hidden'}>
+        <div class="utm-seg" role="group" aria-label="Tag">${seg('10th','10th',has10)}${seg('','No tag',!has10)}</div>
+        <button type="button" class="utm-profile" data-profile="${u.id}">View profile</button>
       </div>`}
     </div>`;
   }).join('');
@@ -4316,6 +4320,7 @@ function attach(){
       atTest=test; atAttemptId=attempt.id;
       atAnswers = test.questions.map((_,i)=> attempt.answers[i] ?? null);
       atReportOpen=-1; atAutoAdvancing=false; atRevealData=null;
+      clearTimeout(atNextHandle); atNextHandle=null; // never carry a pending advance into a new attempt
       atBeepedSeconds=new Set();
 
       // Server-backed anchor — identical on every rejoin, so the deadline never moves.
@@ -4364,7 +4369,7 @@ function attach(){
           // never a fixed multiple of the test start — so time left over
           // from an earlier question can never extend this one.
           const elapsed = atAutoAdvancing
-            ? atQPausedElapsed / 1000          // frozen during 3 s reveal
+            ? atQPausedElapsed / 1000          // frozen during the reveal
             : (Date.now()-atQStartTime)/1000;
           const rem = Math.max(0,(test.timerValue||0)-elapsed);
           atPerQLeft = Math.ceil(rem);
@@ -4391,7 +4396,7 @@ function attach(){
   }));
 
   // ── Option tap — instant green/red reveal + sound (no network wait), then
-  //    a 3 s pause (report button stays visible) before auto-advancing. ──────
+  //    a pause (report button stays visible) before auto-advancing. ──────
   document.querySelectorAll('.opt-card[data-at-opt]').forEach(el=>el.addEventListener('click', ()=>{
     if(!atTest || atAutoAdvancing) return;
     const chosen = parseInt(el.dataset.atOpt);
@@ -4413,8 +4418,13 @@ function attach(){
 
     atPersistProgress(atQIdx, chosen); // saves in the background — doesn't block the reveal
 
-    setTimeout(atAdvanceQuestion, 7000);
+    // Regular: 3 s. Syllabus: 5 s, or sooner with the Next button.
+    clearTimeout(atNextHandle);
+    atNextHandle = setTimeout(atAdvanceQuestion, atTest.type==='syllabus' ? 5000 : 3000);
   }));
+
+  // Syllabus only: move on as soon as the student is ready
+  on('btn-at-next', atAdvanceQuestion);
 
   // ── Inline report — no modal, no confirmation, instant send ──────────────
   document.querySelectorAll('.at-report-btn').forEach(btn=>btn.addEventListener('click',async()=>{
