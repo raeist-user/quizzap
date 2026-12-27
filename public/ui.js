@@ -4417,9 +4417,9 @@ function attach(){
 
     atPersistProgress(atQIdx, chosen); // saves in the background — doesn't block the reveal
 
-    // Regular: 3 s. Syllabus: 5 s, or sooner with the Next button.
+    // Correct: 3 s. Incorrect: 5 s. Syllabus can also skip ahead with Next.
     clearTimeout(atNextHandle);
-    atNextHandle = setTimeout(atAdvanceQuestion, atTest.type==='syllabus' ? 5000 : 3000);
+    atNextHandle = setTimeout(atAdvanceQuestion, atRevealData.isCorrect ? 3000 : 5000);
   }));
 
   // Syllabus only: move on as soon as the student is ready
