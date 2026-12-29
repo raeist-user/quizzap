@@ -3,7 +3,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/main.yaml", ".github/workflows/build-apk.yml", "logo.png"]
+    paths: [".github/workflows/main.yaml", ".github/workflows/build-apk.yml", ".github/Utility/Sounds/logo.png"]
 
 permissions:
   contents: write
