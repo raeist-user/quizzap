@@ -1,0 +1,313 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/build-apk.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Create Android project
+        run: |
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "ShadabCoaching"
+          include ":app"
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id "com.android.application" version "8.7.3" apply false }
+          EOF
+          mkdir -p app
+          cat > app/build.gradle <<'EOF'
+          plugins { id "com.android.application" }
+          android {
+            namespace "com.shadab.coaching"
+            compileSdk 35
+            defaultConfig {
+              applicationId "com.shadab.coaching"
+              minSdk 29
+              targetSdk 35
+              versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as int)
+              versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+            }
+            def ks = rootProject.file("release.jks")
+            if (ks.exists()) {
+              signingConfigs { release {
+                storeFile ks
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias "shadab"
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+              } }
+              buildTypes { release { signingConfig signingConfigs.release } }
+            }
+            lint { checkReleaseBuilds false }
+          }
+          EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+            <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+            <application android:label="Shadab Coaching" android:icon="@drawable/icon" android:theme="@style/AppTheme">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:windowSoftInputMode="adjustResize"
+                  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+            <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+              <item name="android:statusBarColor">#FFFFFF</item>
+              <item name="android:navigationBarColor">#FFFFFF</item>
+              <item name="android:windowLightStatusBar">true</item>
+              <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+            </style>
+          </resources>
+          EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/icon.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#0E0E12" android:pathData="M54,4a50,50 0,1 1,-0.1 0z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M54,32L90,48L54,64L18,48z M32,60L54,70L76,60L76,74Q54,88 32,74z"/>
+          </vector>
+          EOF
+          mkdir -p app/src/main/java/com/shadab/coaching
+          cat > app/src/main/java/com/shadab/coaching/MainActivity.java <<'EOF'
+          package com.shadab.coaching;
+
+          import android.Manifest;
+          import android.app.*;
+          import android.content.*;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.*;
+          import android.print.PrintManager;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.view.*;
+          import android.webkit.*;
+          import android.widget.*;
+          import java.io.OutputStream;
+
+          public class MainActivity extends Activity {
+            static final String HOST = "shadabcoachingcenter.onrender.com";
+            static final String HOME = "https://" + HOST + "/";
+            private FrameLayout root;
+            private WebView web, popup;
+            private View popupBox;
+            private ProgressBar bar;
+            private ValueCallback<Uri[]> fileCallback;
+            private PermissionRequest micRequest;
+
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              root = new FrameLayout(this);
+              web = newWebView();
+              web.addJavascriptInterface(new Saver(), "AndroidSave");
+              root.addView(web);
+              bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+              root.addView(bar, new FrameLayout.LayoutParams(-1, 12, Gravity.TOP));
+              setContentView(root);
+              web.loadUrl(HOME);
+            }
+
+            private WebView newWebView() {
+              WebView w = new WebView(this);
+              WebSettings s = w.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setDatabaseEnabled(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              s.setSupportMultipleWindows(true);
+              s.setJavaScriptCanOpenWindowsAutomatically(true);
+              CookieManager.getInstance().setAcceptCookie(true);
+
+              w.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                  Uri u = r.getUrl();
+                  String scheme = u.getScheme(), host = u.getHost();
+                  if ("about".equals(scheme) || "blob".equals(scheme) || "data".equals(scheme)) return false;
+                  if ("https".equals(scheme) && (HOST.equals(host) || "pageeditor.onrender.com".equals(host))) return false;
+                  if (!r.isForMainFrame()) return false;
+                  try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { toast("No app can open this link"); }
+                  if (v == popup) closePopup();
+                  return true;
+                }
+                @Override public void onPageFinished(WebView v, String url) {
+                  if (v == web) v.evaluateJavascript(
+                    "(function(){if(window.__dl)return;window.__dl=1;var o=HTMLAnchorElement.prototype.click;"
+                    + "HTMLAnchorElement.prototype.click=function(){var a=this;if(a.download&&a.href.indexOf('blob:')===0){"
+                    + "var n=a.download;fetch(a.href).then(function(r){return r.blob()}).then(function(b){var f=new FileReader();"
+                    + "f.onload=function(){AndroidSave.save(n,f.result.split(',')[1])};f.readAsDataURL(b)});return}"
+                    + "return o.call(a)}})()", null);
+                }
+                @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                  if (!r.isForMainFrame() || v != web) return;
+                  String page = "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    + "<body style='font-family:sans-serif;text-align:center;padding:25vh 24px'>"
+                    + "<h2>Can't connect</h2><p>Check your internet and try again.</p>"
+                    + "<a href='" + HOME + "' style='display:inline-block;padding:12px 28px;background:#0e0e12;color:#fff;border-radius:8px;text-decoration:none'>Retry</a>";
+                  v.loadDataWithBaseURL(null, page, "text/html", "utf-8", null);
+                }
+              });
+
+              w.setWebChromeClient(new WebChromeClient() {
+                @Override public void onProgressChanged(WebView v, int p) {
+                  if (v != web || bar == null) return;
+                  bar.setProgress(p);
+                  bar.setVisibility(p < 100 ? View.VISIBLE : View.GONE);
+                }
+                @Override public boolean onCreateWindow(WebView v, boolean dialog, boolean gesture, Message msg) {
+                  openPopup();
+                  ((WebView.WebViewTransport) msg.obj).setWebView(popup);
+                  msg.sendToTarget();
+                  return true;
+                }
+                @Override public void onCloseWindow(WebView v) { closePopup(); }
+                @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                  if (fileCallback != null) fileCallback.onReceiveValue(null);
+                  fileCallback = cb;
+                  Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                  i.addCategory(Intent.CATEGORY_OPENABLE);
+                  i.setType("*/*");
+                  try { startActivityForResult(i, 1); }
+                  catch (Exception e) { fileCallback = null; return false; }
+                  return true;
+                }
+                @Override public void onPermissionRequest(PermissionRequest req) {
+                  boolean ours = HOST.equals(req.getOrigin().getHost());
+                  boolean mic = false;
+                  for (String r : req.getResources()) if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) mic = true;
+                  if (!ours || !mic) { req.deny(); return; }
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    req.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                  } else {
+                    if (micRequest != null) micRequest.deny();
+                    micRequest = req;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2);
+                  }
+                }
+              });
+              return w;
+            }
+
+            private void openPopup() {
+              closePopup();
+              popup = newWebView();
+              LinearLayout box = new LinearLayout(this);
+              box.setOrientation(LinearLayout.VERTICAL);
+              box.setBackgroundColor(0xFFFFFFFF);
+              LinearLayout top = new LinearLayout(this);
+              Button close = new Button(this);
+              close.setText("Close");
+              close.setOnClickListener(x -> closePopup());
+              Button print = new Button(this);
+              print.setText("Print / Save PDF");
+              print.setOnClickListener(x -> {
+                if (popup == null) return;
+                PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                pm.print("Shadab Coaching", popup.createPrintDocumentAdapter("Shadab Coaching"), null);
+              });
+              top.addView(close, new LinearLayout.LayoutParams(0, -2, 1));
+              top.addView(print, new LinearLayout.LayoutParams(0, -2, 1));
+              box.addView(top);
+              box.addView(popup, new LinearLayout.LayoutParams(-1, 0, 1));
+              popupBox = box;
+              root.addView(box);
+            }
+
+            private void closePopup() {
+              if (popup == null) return;
+              WebView old = popup;
+              popup = null;
+              root.removeView(popupBox);
+              old.post(old::destroy);
+            }
+
+            class Saver {
+              @JavascriptInterface public void save(String name, String base64) {
+                try {
+                  ContentValues v = new ContentValues();
+                  v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                  v.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                  Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                  try (OutputStream out = getContentResolver().openOutputStream(u)) {
+                    out.write(Base64.decode(base64, Base64.DEFAULT));
+                  }
+                  toast("Saved to Downloads: " + name);
+                } catch (Exception e) { toast("Could not save file"); }
+              }
+            }
+
+            private void toast(String text) {
+              runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+            }
+
+            @Override protected void onActivityResult(int code, int result, Intent data) {
+              if (code != 1 || fileCallback == null) return;
+              fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+              fileCallback = null;
+            }
+
+            @Override public void onRequestPermissionsResult(int code, String[] p, int[] results) {
+              if (code != 2 || micRequest == null) return;
+              if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)
+                micRequest.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+              else micRequest.deny();
+              micRequest = null;
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override public void onBackPressed() {
+              if (popup != null) { if (popup.canGoBack()) popup.goBack(); else closePopup(); }
+              else if (web.canGoBack()) web.goBack();
+              else new AlertDialog.Builder(this).setMessage("Exit the app?")
+                .setPositiveButton("Exit", (d, w) -> finish()).setNegativeButton("Stay", null).show();
+            }
+          }
+          EOF
+      - name: Build
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release.jks
+            gradle --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ShadabCoaching.apk
+          else
+            gradle --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ShadabCoaching.apk
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ShadabCoaching-apk
+          path: ShadabCoaching.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "apk-${{ github.run_number }}" ShadabCoaching.apk --repo "$GITHUB_REPOSITORY" --title "App build ${{ github.run_number }}" --notes "Android app"
