@@ -3,7 +3,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/main.yaml", ".github/workflows/build-apk.yml", "Utility/Sounds/logo.png"]
+    paths: [".github/workflows/main.yml", ".github/workflows/main.yaml", ".github/workflows/build-apk.yml", "Utility/Sounds/logo.png"]
 
 permissions:
   contents: write
@@ -70,7 +70,7 @@ jobs:
             <uses-permission android:name="android.permission.RECORD_AUDIO"/>
             <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
             <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-            <application android:label="Shadab Coaching" android:icon="@drawable/icon" android:theme="@style/AppTheme">
+            <application android:label="Shadab Coaching Center" android:icon="@drawable/icon" android:theme="@style/AppTheme">
               <activity android:name=".MainActivity" android:exported="true"
                   android:windowSoftInputMode="adjustResize"
                   android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
@@ -87,6 +87,7 @@ jobs:
           <resources>
             <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
               <item name="android:windowBackground">@android:color/white</item>
+              <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
               <item name="android:statusBarColor">#FFFFFF</item>
               <item name="android:navigationBarColor">#FFFFFF</item>
               <item name="android:windowLightStatusBar">true</item>
@@ -95,6 +96,10 @@ jobs:
           </resources>
           EOF
           mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/splash_icon.xml <<'EOF'
+          <inset xmlns:android="http://schemas.android.com/apk/res/android"
+              android:drawable="@drawable/logo" android:inset="25%"/>
+          EOF
           cat > app/src/main/res/drawable/icon.xml <<'EOF'
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
             <background android:drawable="@android:color/white"/>
@@ -143,7 +148,7 @@ jobs:
               cover.setClickable(true);
               ImageView logo = new ImageView(this);
               logo.setImageResource(R.drawable.logo);
-              int size = (int) (240 * getResources().getDisplayMetrics().density);
+              int size = (int) (144 * getResources().getDisplayMetrics().density);
               cover.addView(logo, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
               splash = cover;
               root.addView(splash);
@@ -237,8 +242,10 @@ jobs:
 
             private void hideSplash() {
               if (splash == null) return;
-              root.removeView(splash);
+              final View cover = splash;
               splash = null;
+              cover.animate().alpha(0f).setStartDelay(500).setDuration(200)
+                .withEndAction(() -> root.removeView(cover));
             }
 
             private void openPopup() {
