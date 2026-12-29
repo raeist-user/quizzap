@@ -7,6 +7,7 @@ const {
   User, PendingReg, UpdateReq, Notice, Schedule,
   LeaderboardEntry, ScoreLog, SessionEntry, ReportDB,
   PlannedTest, TestAttempt, TestPreset, SyllabusFolder, SyllabusWindow, Notification,
+  AppUsage,
 } = require('./models');
 const { shared, txHost, getBackupWindow } = require('./ws');
 const { SessionBackup } = require('./models');
@@ -58,6 +59,13 @@ async function testMetaMap(ids) {
     { $project: { title: 1, subject: 1, type: 1, qc: { $size: { $ifNull: ['$questions', []] } } } },
   ]);
   return new Map(rows.map(x => [x._id.toString(), x]));
+}
+
+// ── APP USAGE HELPERS ─────────────────────────────────────────────────────────
+// Days are cut at IST midnight, whatever timezone the server runs in.
+const IST_MS = 5.5 * 60 * 60 * 1000;
+function usageDay(daysAgo = 0) {
+  return new Date(Date.now() + IST_MS - daysAgo * 86400000).toISOString().slice(0, 10);
 }
 
 // ── SYLLABUS WINDOW HELPERS ───────────────────────────────────────────────────
@@ -541,19 +549,58 @@ function initRoutes(app) {
     } catch (e) { res.status(500).json({ error: 'Failed to update tags' }); }
   });
 
-  // ── Host: who of a tag participated "today" (since = client's local midnight)
-  //    ?tag=10th&type=syllabus|regular&since=<ISO> ────────────────────────────
+  // ── App usage: heartbeat sent while the app is on screen ───────────────────
+  // The server measures the gap since the last ping itself, so two open tabs
+  // don't double count. A gap over 75s (or start=true) means the app was away.
+  app.post('/api/usage/ping', requireAuth, async (req, res) => {
+    try {
+      const userId = new mongoose.Types.ObjectId(req.user.id);
+      const now = new Date();
+      const gap = { $divide: [{ $subtract: [now, { $ifNull: ['$lastPing', now] }] }, 1000] };
+      const add = req.body?.start ? 0 : { $cond: [{ $lte: [gap, 75] }, { $max: [gap, 0] }, 0] };
+      await AppUsage.updateOne(
+        { userId, day: usageDay() },
+        [{ $set: { seconds: { $add: [{ $ifNull: ['$seconds', 0] }, add] }, lastPing: now } }],
+        { upsert: true }
+      );
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ── My own usage: last 7 days, newest first ────────────────────────────────
+  app.get('/api/usage/me', requireAuth, async (req, res) => {
+    try {
+      const days = Array.from({ length: 7 }, (_, i) => usageDay(i));
+      const rows = await AppUsage.find({ userId: req.user.id, day: { $in: days } }).lean();
+      const map = new Map(rows.map(r => [r.day, r.seconds]));
+      res.json({ days: days.map(day => ({ day, seconds: Math.round(map.get(day) || 0) })) });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ── Host: students' usage for today / yesterday, most used first ───────────
+  app.get('/api/admin/usage', requireHost, async (req, res) => {
+    try {
+      const day = usageDay(req.query.day === 'yesterday' ? 1 : 0);
+      const rows = await AppUsage.find({ day, seconds: { $gt: 0 } })
+        .sort({ seconds: -1 }).populate('userId', 'name username role').lean();
+      const users = rows.filter(r => r.userId && r.userId.role === 'student')
+        .map(r => ({ name: r.userId.name, username: r.userId.username || '', seconds: Math.round(r.seconds) }));
+      res.json({ day, users });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ── Host: who of a tag participated in the last 24 hours
+  //    ?tag=10th&type=syllabus|regular ────────────────────────────────────────
   app.get('/api/admin/tag-participation', requireHost, async (req, res) => {
     try {
       const tag = String(req.query.tag || '');
       if (!VALID_TAGS.includes(tag)) return res.status(400).json({ error: 'Unknown tag' });
       const type = req.query.type === 'syllabus' ? 'syllabus' : 'regular';
-      let since = new Date(req.query.since);
-      if (isNaN(since.getTime())) { since = new Date(); since.setHours(0, 0, 0, 0); }
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
       const students = await User.find({ tags: tag, role: 'student' }).select('name username createdAt').lean();
       const ids = students.map(s => s._id);
-      const attempts = await TestAttempt.find({ userId: { $in: ids }, startedAt: { $gte: since } })
+      const attempts = await TestAttempt.find({ userId: { $in: ids }, $or: [{ startedAt: { $gte: since } }, { submittedAt: { $gte: since } }] })
         .select('testId userId score correct incorrect skipped completed startedAt submittedAt').lean();
       const meta = await testMetaMap([...new Set(attempts.map(a => a.testId.toString()))].map(id => new mongoose.Types.ObjectId(id)));
 

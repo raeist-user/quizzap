@@ -323,7 +323,19 @@ const chatMessageSchema = new mongoose.Schema({
 });
 const ChatMessage = mongoose.model('ChatMessage', chatMessageSchema);
 
+// ── APP USAGE (foreground time per user per IST day) ───────────────────────────
+const appUsageSchema = new mongoose.Schema({
+  userId:   { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  day:      { type: String, required: true },          // "YYYY-MM-DD" (IST)
+  seconds:  { type: Number, default: 0 },
+  lastPing: { type: Date, default: null },
+});
+appUsageSchema.index({ userId: 1, day: 1 }, { unique: true });
+appUsageSchema.index({ day: 1, seconds: -1 });
+const AppUsage = mongoose.model('AppUsage', appUsageSchema);
+
 module.exports = {
+  AppUsage,
   ChatMessage,
   User, PendingReg, UpdateReq, Notice, Schedule,
   LeaderboardEntry, ScoreLog,
