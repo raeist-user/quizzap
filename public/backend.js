@@ -990,8 +990,7 @@ function partSection(){ return tbSection==='syllabus' ? 'syllabus' : 'regular'; 
 async function fetchParticipation(){
   partLoading=true; partErr=''; render();
   try{
-    const since=new Date(); since.setHours(0,0,0,0);
-    const q='?tag='+encodeURIComponent(partTag)+'&type='+partSection()+'&since='+encodeURIComponent(since.toISOString());
+    const q='?tag='+encodeURIComponent(partTag)+'&type='+partSection();
     const r=await fetch('/api/admin/tag-participation'+q,{headers:{Authorization:'Bearer '+authToken}});
     const d=await r.json();
     if(!r.ok) throw new Error(d.error||'Failed to load');
@@ -1278,6 +1277,7 @@ function render(){
   }
   document.getElementById('profile-wrap').style.display=isLanding?'flex':'none';
   document.getElementById('nav-online').style.display=(isParticipant||showingProfile||inspectingUser)?'none':'flex';
+  document.getElementById('nav-usage').style.display=(isLanding&&!inspectingUser&&currentUser.role==='host')?'flex':'none';
   document.getElementById('conn-lbl').style.display=(isParticipant||showingProfile||inspectingUser)?'none':'';
   document.getElementById('nav-brand').style.cssText=isParticipant?'flex:1;text-align:center;font-size:1rem':'';
   const u=currentUser;

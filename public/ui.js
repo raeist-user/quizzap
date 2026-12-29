@@ -1986,7 +1986,7 @@ function testBoardHTML(){
     const body = partLoading ? '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>'
       : partErr ? `<div style="padding:30px;text-align:center;color:#b91c1c;font-size:.85rem">${esc(partErr)}</div>`
       : !d ? ''
-      : `<div style="font-size:.74rem;font-weight:700;color:#15803d;margin-bottom:6px">✅ PARTICIPATED TODAY (${d.participated.length})</div>
+      : `<div style="font-size:.74rem;font-weight:700;color:#15803d;margin-bottom:6px">✅ PARTICIPATED · LAST 24 HOURS (${d.participated.length})</div>
         ${d.participated.length?d.participated.map(s=>studentRow(s,true)).join(''):'<div style="font-size:.78rem;color:var(--mid);padding:4px 0 10px">Nobody yet.</div>'}
         <div style="font-size:.74rem;font-weight:700;color:#b91c1c;margin:12px 0 6px">⏳ DIDN'T PARTICIPATE (${d.notParticipated.length})</div>
         ${d.notParticipated.length?d.notParticipated.map(s=>studentRow(s,false)).join(''):'<div style="font-size:.78rem;color:var(--mid);padding:4px 0">Everyone participated 🎉</div>'}`;
@@ -3215,6 +3215,7 @@ let _pfBase=null;        // last saved/submitted {name, uname, color} — the fo
 let _pfColor=null;       // color currently picked in the form
 
 const _PI={ // inline icons (lucide paths)
+  clock:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
   user:'<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   chart:'<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>',
   list:'<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
@@ -3234,6 +3235,7 @@ const PROFILE_CATEGORIES=[
   {id:'profile', icon:'user',  label:'Profile',  desc:'Display name, username & color'},
   {id:'overview',icon:'chart', label:'Overview', desc:'Stats, charts & activity'},
   {id:'history', icon:'list',  label:'History',  desc:'Past session results'},
+  {id:'usage',   icon:'clock', label:'App usage',desc:'Time spent in the app'},
   {id:'account', icon:'lock',  label:'Account',  desc:'Password & sign out'}
 ];
 
@@ -3302,6 +3304,7 @@ function profileCategoryHTML(u){
       <span class="pcat-txt"><span class="pcat-t">Sign out</span></span>
     </button>`;
   }
+  if(profileTab==='usage') return '<div id="usage-me"></div>';
   // overview / history — filled in async by loadProfileData()
   return `<div id="profile-data-body">
       <div style="text-align:center;padding:48px 16px;color:var(--mid)">
@@ -3423,6 +3426,7 @@ function setupProfileForms(){
   if(!showingProfile) return;
   document.querySelectorAll('[data-pcat]').forEach(el=>el.addEventListener('click',()=>profileOpenCategory(el.dataset.pcat)));
   on('btn-pcat-back',profileCloseCategory);
+  if(profileTab==='usage') loadMyUsage();
   const u=currentUser;
   if(profileTab==='profile'&&u){
     if(!_pfBase){ _pfColor=getAvatarColor(u); _pfBase={name:u.name,uname:u.username||'',color:_pfColor}; }

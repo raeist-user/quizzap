@@ -1043,3 +1043,15 @@ html.bottom-layout .notice-board-body textarea{resize:none}
 /* Members see the online counter as a plain showcase; only the host can open the list */
 .nav-online.readonly{cursor:default;pointer-events:none}
 .nav-online.readonly:hover{opacity:1}
+
+/* ── App usage ─────────────────────────────────────────────── */
+.nav-usage{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:none;background:transparent;color:var(--ink);cursor:pointer;flex:none;-webkit-tap-highlight-color:transparent}
+.nav-usage:hover{opacity:.75}
+.usage-tabs{display:flex;gap:6px;padding:8px 10px;border-bottom:1.5px solid var(--line)}
+.usage-tabs .btn{flex:1}
+.usage-row{padding:7px 6px}
+.usage-line{display:flex;justify-content:space-between;gap:8px;font-size:.8rem;font-weight:700;margin-bottom:4px}
+.usage-line span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-line span:last-child{flex:none;color:var(--mid)}
+.usage-bar{height:8px;border-radius:4px;background:var(--faint);overflow:hidden}
+.usage-bar i{display:block;height:100%;border-radius:4px;background:#f59e0b}
