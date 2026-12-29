@@ -3,7 +3,7 @@ name: Build APK
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/main.yaml", ".github/workflows/build-apk.yml", ".github/Utility/Sounds/logo.png"]
+    paths: [".github/workflows/main.yaml", ".github/workflows/build-apk.yml", "Utility/Sounds/logo.png"]
 
 permissions:
   contents: write
@@ -319,7 +319,7 @@ jobs:
       - name: Build
         run: |
           mkdir -p app/src/main/res/drawable-nodpi
-          cp repo/logo.png app/src/main/res/drawable-nodpi/logo.png
+          cp repo/Utility/Sounds/logo.png app/src/main/res/drawable-nodpi/logo.png
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > release.jks
             gradle --no-daemon assembleRelease
