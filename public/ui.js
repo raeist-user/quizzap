@@ -143,8 +143,8 @@ function landingHTML(){
   // Join Session stays plain (ghost) until the host actually opens a session, then it lights up
   const joinCls = S.sessionOpen ? 'btn-dark' : 'btn-ghost';
 
-  // Students' live "time on the app today" counter (filled by usage.js)
-  const usageLive=isHost?'':`<button type="button" class="usage-live" id="btn-usage-live"><span>⏱ Today on the app</span><b id="usage-live-time">${window.usageLiveText?window.usageLiveText():'--:--:--'}</b></button>`;
+  // Live "time on the app today" counter (filled by usage.js)
+  const usageLive=`<button type="button" class="usage-live" id="btn-usage-live"><span>⏱ Today on the app</span><b id="usage-live-time">${window.usageLiveText?window.usageLiveText():'--:--:--'}</b></button>`;
 
   // Buttons differ by role
   const actionButtons = isHost
