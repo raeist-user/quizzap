@@ -143,6 +143,9 @@ function landingHTML(){
   // Join Session stays plain (ghost) until the host actually opens a session, then it lights up
   const joinCls = S.sessionOpen ? 'btn-dark' : 'btn-ghost';
 
+  // Students' live "time on the app today" counter (filled by usage.js)
+  const usageLive=isHost?'':`<button type="button" class="usage-live" id="btn-usage-live"><span>⏱ Today on the app</span><b id="usage-live-time">${window.usageLiveText?window.usageLiveText():'--:--:--'}</b></button>`;
+
   // Buttons differ by role
   const actionButtons = isHost
     ? `<button class="btn btn-dark btn-lg" id="go-host">🖥 Host Interface</button>
@@ -203,6 +206,7 @@ function landingHTML(){
           ${noticeDisplay}
           ${isHost&&n?`<p class="muted small" style="text-align:center">${n} student${n!==1?'s':''} in session</p>`:''}
           ${schedHint.replace('notice n-accent mt3','notice n-accent')}
+          ${usageLive}
         </div>
       </div>
     </div>`;
@@ -218,6 +222,7 @@ function landingHTML(){
       ${noticeDisplay}
       ${n?`<p class="muted small mt3" style="text-align:center">${n} student${n!==1?'s':''} in session</p>`:''}
       ${schedHint}
+      ${usageLive}
     </div>
   </div>`;
 }
@@ -3518,6 +3523,7 @@ function attach(){
   on('btn-logout', doLogout);
   on('btn-profile',()=>{ _profileFromChat=!!showingChat; showingChat=false; showingProfile=true; profileTab='menu'; identityDirty=false; passwordDirty=false; _pfBase=null; _pfColor=null; setProfileMenu(false); navPush(); render(); window.scrollTo(0,0); });
   on('btn-profile-back',()=>{ showingProfile=false; render(); });
+  on('btn-usage-live',()=>{ showingProfile=true; profileTab='usage'; identityDirty=false; passwordDirty=false; navPush(); render(); window.scrollTo(0,0); });
   document.querySelectorAll('.ptab[data-itab]').forEach(el=>el.addEventListener('click',()=>{
     inspectTab=el.dataset.itab;
     inspectCache=null;

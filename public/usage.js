@@ -36,6 +36,32 @@
     return d;
   }
 
+  // ── Home: live counter of today's time ──
+  // Starts from the server's total, ticks every second on screen, re-syncs each minute.
+  let live = null, syncing = false, lastSync = 0;   // live = { t, day, sec }
+  const clock = s => [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+  window.usageLiveText = () => (live && live.t === token() ? clock(live.sec) : '--:--:--');
+  async function syncLive(){
+    const t = token();
+    syncing = true; lastSync = Date.now();
+    try{
+      const today = (await getJSON('/api/usage/me')).days[0];
+      // the server trails by up to 30s, so never step backwards within a day
+      const keep = live && live.t === t && live.day === today.day ? live.sec : 0;
+      live = { t, day: today.day, sec: Math.max(keep, today.seconds) };
+    }catch(e){ /* try again on the next round */ }
+    syncing = false;
+  }
+  setInterval(()=>{
+    if(document.visibilityState !== 'visible' || !token()) return;
+    if(live && live.t === token()) live.sec++;
+    const el = document.getElementById('usage-live-time');
+    if(!el) return;
+    el.textContent = window.usageLiveText();
+    const wait = live && live.t === token() ? 60000 : 5000;
+    if(!syncing && Date.now() - lastSync > wait) syncLive();
+  }, 1000);
+
   // ── Profile → App usage: 7-day bar chart ──
   window.loadMyUsage = async function(){
     const set = html => { const el = document.getElementById('usage-me'); if(el) el.innerHTML = html; };

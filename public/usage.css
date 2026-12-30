@@ -30,3 +30,5 @@
 .usage-col.on i{background:var(--ink);opacity:1}
 .usage-col span{position:absolute;left:0;right:0;bottom:2px;font-size:.66rem;color:var(--mid)}
 .usage-col.on span{color:var(--ink);font-weight:800}
+.usage-live{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin-top:10px;padding:13px 16px;border:1.5px solid var(--line);border-radius:14px;background:var(--white);color:var(--ink);font-family:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+.usage-live b{font-family:var(--serif);font-size:1.35rem;font-variant-numeric:tabular-nums}
