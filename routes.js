@@ -67,6 +67,11 @@ const IST_MS = 5.5 * 60 * 60 * 1000;
 function usageDay(daysAgo = 0) {
   return new Date(Date.now() + IST_MS - daysAgo * 86400000).toISOString().slice(0, 10);
 }
+// Only today + the 6 days before it are kept.
+const USAGE_DAYS = 7;
+function usageExpiry(day) {
+  return new Date(Date.parse(day + 'T00:00:00Z') - IST_MS + USAGE_DAYS * 86400000);
+}
 
 // ── SYLLABUS WINDOW HELPERS ───────────────────────────────────────────────────
 // fromTime/toTime are "HH:MM" 24h wall-clock strings (no date), compared
@@ -558,9 +563,10 @@ function initRoutes(app) {
       const now = new Date();
       const gap = { $divide: [{ $subtract: [now, { $ifNull: ['$lastPing', now] }] }, 1000] };
       const add = req.body?.start ? 0 : { $cond: [{ $lte: [gap, 75] }, { $max: [gap, 0] }, 0] };
+      const day = usageDay();
       await AppUsage.updateOne(
-        { userId, day: usageDay() },
-        [{ $set: { seconds: { $add: [{ $ifNull: ['$seconds', 0] }, add] }, lastPing: now } }],
+        { userId, day },
+        [{ $set: { seconds: { $add: [{ $ifNull: ['$seconds', 0] }, add] }, lastPing: now, expiresAt: usageExpiry(day) } }],
         { upsert: true }
       );
       res.json({ ok: true });
@@ -570,17 +576,20 @@ function initRoutes(app) {
   // ── My own usage: last 7 days, newest first ────────────────────────────────
   app.get('/api/usage/me', requireAuth, async (req, res) => {
     try {
-      const days = Array.from({ length: 7 }, (_, i) => usageDay(i));
+      const days = Array.from({ length: USAGE_DAYS }, (_, i) => usageDay(i));
       const rows = await AppUsage.find({ userId: req.user.id, day: { $in: days } }).lean();
       const map = new Map(rows.map(r => [r.day, r.seconds]));
       res.json({ days: days.map(day => ({ day, seconds: Math.round(map.get(day) || 0) })) });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
-  // ── Host: students' usage for today / yesterday, most used first ───────────
+  // ── Host: students' usage for one day (?back=0..6), most used first ────────
   app.get('/api/admin/usage', requireHost, async (req, res) => {
     try {
-      const day = usageDay(req.query.day === 'yesterday' ? 1 : 0);
+      const back = Math.min(Math.max(parseInt(req.query.back, 10) || 0, 0), USAGE_DAYS - 1);
+      const day = usageDay(back);
+      // safety net for any old row saved without an expiry date
+      await AppUsage.deleteMany({ day: { $lt: usageDay(USAGE_DAYS - 1) } });
       const rows = await AppUsage.find({ day, seconds: { $gt: 0 } })
         .sort({ seconds: -1 }).populate('userId', 'name username role').lean();
       const users = rows.filter(r => r.userId && r.userId.role === 'student')

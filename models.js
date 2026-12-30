@@ -329,7 +329,9 @@ const appUsageSchema = new mongoose.Schema({
   day:      { type: String, required: true },          // "YYYY-MM-DD" (IST)
   seconds:  { type: Number, default: 0 },
   lastPing: { type: Date, default: null },
+  expiresAt:{ type: Date },                            // MongoDB deletes the row after this
 });
+appUsageSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 appUsageSchema.index({ userId: 1, day: 1 }, { unique: true });
 appUsageSchema.index({ day: 1, seconds: -1 });
 const AppUsage = mongoose.model('AppUsage', appUsageSchema);
