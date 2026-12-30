@@ -1,13 +1,16 @@
 'use strict';
 /* App usage: heartbeat, "App usage" in Profile, and the host's usage chart. */
 (function(){
-  const auth = () => ({ Authorization: 'Bearer ' + authToken });
+  // read from storage so this also works on pages without the main app (Self Quiz)
+  const token = () => { try{ return localStorage.getItem('scc_token'); }catch(e){ return null; } };
+  const auth = () => ({ Authorization: 'Bearer ' + token() });
 
   // ── heartbeat: only while the app is actually on screen ──
   let lastUser = null;
   function ping(start){
-    if(!authToken){ lastUser = null; return; }
-    if(lastUser !== authToken){ start = true; lastUser = authToken; }
+    const t = token();
+    if(!t){ lastUser = null; return; }
+    if(lastUser !== t){ start = true; lastUser = t; }
     fetch('/api/usage/ping', {
       method: 'POST', keepalive: true,
       headers: { ...auth(), 'Content-Type': 'application/json' },
@@ -15,6 +18,8 @@
     }).catch(()=>{});
   }
   setInterval(()=>{ if(document.visibilityState === 'visible') ping(false); }, 30000);
+  // start counting within a second of logging in, not at the next 30s tick
+  setInterval(()=>{ if(token() !== lastUser && document.visibilityState === 'visible') ping(true); }, 1000);
   // hidden → record the last few seconds; visible → restart without counting the gap
   document.addEventListener('visibilitychange', ()=>ping(document.visibilityState === 'visible'));
   ping(true);
