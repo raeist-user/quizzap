@@ -39,8 +39,11 @@
   // ── Home: live counter of today's time ──
   // Starts from the server's total, ticks every second on screen, re-syncs each minute.
   let live = null, syncing = false, lastSync = 0;   // live = { t, day, sec }
-  const clock = s => [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
-  window.usageLiveText = () => (live && live.t === token() ? clock(live.sec) : '--:--:--');
+  const clock = s => `${Math.floor(s / 3600)} hrs ${Math.floor(s / 60) % 60} min`;
+  const mine = () => live && live.t === token();
+  window.usageLiveText = () => (mine() ? clock(live.sec) : '-- hrs -- min');
+  // ring = the current minute: one full turn every 60 seconds (119.4 = 2πr, r=19)
+  window.usageRingOffset = () => (mine() ? 119.4 * (1 - (live.sec % 60) / 60) : 119.4);
   async function syncLive(){
     const t = token();
     syncing = true; lastSync = Date.now();
@@ -58,6 +61,18 @@
     const el = document.getElementById('usage-live-time');
     if(!el) return;
     el.textContent = window.usageLiveText();
+    const ring = document.getElementById('usage-live-ring');
+    if(ring){
+      // each tick glides to the END of the current second, so second 59 closes the full circle
+      const sec = mine() ? live.sec % 60 : -1;
+      if(sec === 0){   // new minute: empty the ring at once, don't rewind
+        ring.style.transition = 'none';
+        ring.style.strokeDashoffset = 119.4;
+        getComputedStyle(ring).strokeDashoffset;   // apply before gliding again
+      }
+      ring.style.transition = '';
+      ring.style.strokeDashoffset = 119.4 * (1 - (sec + 1) / 60);
+    }
     const wait = live && live.t === token() ? 60000 : 5000;
     if(!syncing && Date.now() - lastSync > wait) syncLive();
   }, 1000);
