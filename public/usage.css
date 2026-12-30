@@ -36,6 +36,6 @@
 .usage-ring>svg circle{fill:none;stroke-width:3}
 .usage-ring .track{stroke:var(--line)}
 .usage-ring .run{stroke:var(--ink);stroke-linecap:round;stroke-dasharray:119.4;transition:stroke-dashoffset 1s linear}
-.usage-ring i{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.usage-ring i{color:var(--mid);position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .usage-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--mid)}
 .usage-time{white-space:nowrap;font-family:var(--serif);font-size:clamp(18px,6vw,23px);line-height:1.2;font-variant-numeric:lining-nums tabular-nums}
