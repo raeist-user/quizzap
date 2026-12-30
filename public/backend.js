@@ -1091,6 +1091,8 @@ function setProfileMenu(open){
   const dd=document.getElementById('p-dropdown');
   if(!dd) return;
   dd.classList.toggle('hidden',!open);
+  const cp=document.getElementById('btn-customize-panel');
+  if(cp) cp.style.display=currentUser?.role==='host'?'':'none'; // host only
   document.getElementById('p-scrim')?.classList.toggle('show',!!open&&_isBottomLayout());
   syncBottomNav();
 }

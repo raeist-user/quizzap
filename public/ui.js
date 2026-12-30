@@ -1995,7 +1995,7 @@ function testBoardHTML(){
     const body = partLoading ? '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>'
       : partErr ? `<div style="padding:30px;text-align:center;color:#b91c1c;font-size:.85rem">${esc(partErr)}</div>`
       : !d ? ''
-      : `<div style="font-size:.74rem;font-weight:700;color:#15803d;margin-bottom:6px">✅ PARTICIPATED · LAST 24 HOURS (${d.participated.length})</div>
+      : `<div style="font-size:.74rem;font-weight:700;color:#15803d;margin-bottom:6px">✅ PARTICIPATED · LAST 18 HOURS (${d.participated.length})</div>
         ${d.participated.length?d.participated.map(s=>studentRow(s,true)).join(''):'<div style="font-size:.78rem;color:var(--mid);padding:4px 0 10px">Nobody yet.</div>'}
         <div style="font-size:.74rem;font-weight:700;color:#b91c1c;margin:12px 0 6px">⏳ DIDN'T PARTICIPATE (${d.notParticipated.length})</div>
         ${d.notParticipated.length?d.notParticipated.map(s=>studentRow(s,false)).join(''):'<div style="font-size:.78rem;color:var(--mid);padding:4px 0">Everyone participated 🎉</div>'}`;
@@ -4331,6 +4331,7 @@ function attach(){
       }
       const test = data.test, attempt = data.attempt;
       atTest=test; atAttemptId=attempt.id;
+      atTest.delays = data.delays || null; // host-set pauses (Customize panel)
       atAnswers = test.questions.map((_,i)=> attempt.answers[i] ?? null);
       atReportOpen=-1; atAutoAdvancing=false; atRevealData=null;
       clearTimeout(atNextHandle); atNextHandle=null; // never carry a pending advance into a new attempt
@@ -4345,7 +4346,7 @@ function attach(){
       // just take its word for both — no re-deriving from a fixed formula
       // that assumes every question used its full time budget.
       atQIdx = Math.min(Math.max(attempt.currentQIdx||0,0), test.questions.length-1);
-      atQStartTime = attempt.questionStartedAt ? new Date(attempt.questionStartedAt).getTime() : Date.now();
+      atQStartTime = attempt.questionStartedAt ? Math.min(new Date(attempt.questionStartedAt).getTime(), Date.now()) : Date.now();
       atQPausedElapsed = 0;
 
       if(data.resuming) showToast('↻ Rejoined — picking up where you left off. The clock kept running.', 'neutral');
@@ -4431,9 +4432,11 @@ function attach(){
 
     atPersistProgress(atQIdx, chosen); // saves in the background — doesn't block the reveal
 
-    // Correct: 3 s. Incorrect: 5 s. Syllabus can also skip ahead with Next.
+    // Pause length is set by the host (Customize panel); 3 s / 5 s if absent.
+    // Syllabus can also skip ahead with Next.
+    const waitSec = isCorrect ? (atTest.delays?.correct ?? 3) : (atTest.delays?.wrong ?? 5);
     clearTimeout(atNextHandle);
-    atNextHandle = setTimeout(atAdvanceQuestion, atRevealData.isCorrect ? 3000 : 5000);
+    atNextHandle = setTimeout(atAdvanceQuestion, waitSec * 1000);
   }));
 
   // Syllabus only: move on as soon as the student is ready
