@@ -39,4 +39,4 @@
 .usage-ring .run{stroke:var(--mid);stroke-opacity:.6;stroke-linecap:round;stroke-dasharray:119.4;transition:stroke-dashoffset 1s linear}
 .usage-ring i{color:var(--mid);position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .usage-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:var(--mid)}
-.usage-time{white-space:nowrap;font-family:var(--serif);font-size:clamp(17px,5.2vw,20px);font-weight:600;color:var(--ink);opacity:.9;line-height:1.2;font-variant-numeric:lining-nums tabular-nums}
+.usage-time{white-space:nowrap;font-family:var(--serif);font-size:clamp(17px,5.2vw,20px);font-weight:600;color:var(--ink);opacity:.75;line-height:1.2;font-variant-numeric:lining-nums tabular-nums}
