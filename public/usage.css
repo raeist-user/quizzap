@@ -30,5 +30,12 @@
 .usage-col.on i{background:var(--ink);opacity:1}
 .usage-col span{position:absolute;left:0;right:0;bottom:2px;font-size:.66rem;color:var(--mid)}
 .usage-col.on span{color:var(--ink);font-weight:800}
-.usage-live{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin-top:10px;padding:13px 16px;border:1.5px solid var(--line);border-radius:14px;background:var(--white);color:var(--ink);font-family:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
-.usage-live b{font-family:var(--serif);font-size:1.35rem;font-variant-numeric:tabular-nums}
+.usage-live{box-sizing:border-box;min-width:0;flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:14px;width:100%;margin-top:10px;padding:14px 16px;border:1.5px solid var(--line);border-radius:14px;background:var(--white);color:var(--ink);font-family:inherit;font-weight:400;text-align:left;cursor:pointer}
+.usage-ring{position:relative;width:48px;height:48px}
+.usage-ring>svg{display:block;width:48px;height:48px;transform:rotate(-90deg)}
+.usage-ring>svg circle{fill:none;stroke-width:3}
+.usage-ring .track{stroke:var(--line)}
+.usage-ring .run{stroke:var(--ink);stroke-linecap:round;stroke-dasharray:119.4;transition:stroke-dashoffset 1s linear}
+.usage-ring i{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.usage-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--mid)}
+.usage-time{white-space:nowrap;font-family:var(--serif);font-size:clamp(18px,6vw,23px);line-height:1.2;font-variant-numeric:lining-nums tabular-nums}

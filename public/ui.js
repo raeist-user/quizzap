@@ -144,7 +144,11 @@ function landingHTML(){
   const joinCls = S.sessionOpen ? 'btn-dark' : 'btn-ghost';
 
   // Live "time on the app today" counter (filled by usage.js)
-  const usageLive=`<button type="button" class="usage-live" id="btn-usage-live"><span>⏱ Today on the app</span><b id="usage-live-time">${window.usageLiveText?window.usageLiveText():'--:--:--'}</b></button>`;
+  const usageLive=`<button type="button" class="usage-live" id="btn-usage-live">
+      <span class="usage-ring"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="track" cx="22" cy="22" r="19"/><circle class="run" id="usage-live-ring" cx="22" cy="22" r="19" style="stroke-dashoffset:${window.usageRingOffset?window.usageRingOffset():119.4}"/></svg><i>${_pico('clock',20)}</i></span>
+      <span class="usage-label">Used today</span>
+      <span class="usage-time" id="usage-live-time">${window.usageLiveText?window.usageLiveText():'-- hrs -- min'}</span>
+    </button>`;
 
   // Buttons differ by role
   const actionButtons = isHost
