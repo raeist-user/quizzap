@@ -19,16 +19,11 @@
   document.addEventListener('visibilitychange', ()=>ping(document.visibilityState === 'visible'));
   ping(true);
 
-  function fmt(sec){
-    if(!sec) return '0m';
-    if(sec < 60) return '<1m';
-    const m = Math.floor(sec / 60), h = Math.floor(m / 60);
-    return h ? `${h}h ${m % 60}m` : `${m}m`;
-  }
-  function row(label, sec, max){
-    const w = max ? Math.max(sec ? 3 : 0, Math.round(sec / max * 100)) : 0;
-    return `<div class="usage-row"><div class="usage-line"><span>${label}</span><span>${fmt(sec)}</span></div><div class="usage-bar"><i style="width:${w}%"></i></div></div>`;
-  }
+  const hm = sec => { const m = Math.floor(sec / 60); return `${Math.floor(m / 60)}h ${m % 60}m`; };
+  const long = sec => { const m = Math.floor(sec / 60); if(sec && !m) return 'under 1 min'; return `${Math.floor(m / 60)} hrs ${m % 60} mins`; };
+  const dayDate = day => new Date(day + 'T00:00:00');
+  const weekday = day => dayDate(day).toLocaleDateString('en-GB', { weekday: 'short' });
+  const shortDate = day => dayDate(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   async function getJSON(url){
     const r = await fetch(url, { headers: auth() });
     const d = await r.json();
@@ -36,51 +31,80 @@
     return d;
   }
 
-  // ── Profile → App usage ──
+  // ── Profile → App usage: 7-day bar chart ──
   window.loadMyUsage = async function(){
     const set = html => { const el = document.getElementById('usage-me'); if(el) el.innerHTML = html; };
     set('<div class="cb-empty">Loading…</div>');
     try{
-      const { days } = await getJSON('/api/usage/me');
+      const days = (await getJSON('/api/usage/me')).days.slice().reverse();   // oldest → today
       const max = Math.max(...days.map(d => d.seconds));
-      const name = (d, i) => i === 0 ? 'Today' : i === 1 ? 'Yesterday'
-        : new Date(d.day + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-      set('<div class="psec"><h3>⏱ App usage · last 7 days</h3>' + days.map((d, i) => row(name(d, i), d.seconds, max)).join('') + '</div>');
+      // axis top: three equal steps in a round unit that fits the biggest day
+      const step = [5, 10, 20, 30, 60, 120, 180, 300, 480].find(m => m * 180 >= max) || 480;
+      const top = step * 180;
+      const tick = m => m === 0 ? '0' : m % 60 === 0 ? `${m / 60}h` : m > 60 ? `${Math.floor(m / 60)}h${m % 60}` : `${m}m`;
+      set(`<div class="psec"><h3>⏱ App usage</h3>
+        <div class="usage-total" aria-live="polite"><b id="usage-big"></b><span id="usage-sub"></span></div>
+        <div class="usage-chart">
+          ${[3, 2, 1, 0].map((n, i) => `<div class="usage-grid" style="top:${i * 50}px"><em>${tick(n * step)}</em></div>`).join('')}
+          <div class="usage-cols">${days.map((d, i) => `<button type="button" class="usage-col" data-i="${i}" aria-label="${shortDate(d.day)}, ${long(d.seconds)}"><i style="height:${d.seconds ? Math.max(3, d.seconds / top * 150) : 0}px"></i><span>${weekday(d.day)}</span></button>`).join('')}</div>
+        </div></div>`);
+      const el = document.getElementById('usage-me');
+      if(!el) return;
+      const cols = el.querySelectorAll('.usage-col');
+      const pick = n => {
+        document.getElementById('usage-big').textContent = hm(days[n].seconds);
+        document.getElementById('usage-sub').textContent = n === days.length - 1 ? 'Today' : shortDate(days[n].day);
+        cols.forEach((c, i) => { c.classList.toggle('on', i === n); c.setAttribute('aria-pressed', i === n); });
+      };
+      cols.forEach(c => c.addEventListener('click', () => pick(+c.dataset.i)));
+      pick(days.length - 1);
     }catch(e){ set(`<div class="cb-empty">${esc(e.message)}</div>`); }
   };
 
-  // ── Host: usage chart popup ──
-  let ov = null, day = 'today', req = 0;
-  function paint(body){
-    ov.innerHTML = `<div class="cb-pop"><div class="cb-pop-head"><b>📊 App usage</b><button data-close>✕</button></div>
-      <div class="usage-tabs">${['today','yesterday'].map(d => `<button class="btn btn-sm ${day === d ? 'btn-dark' : 'btn-ghost'}" data-day="${d}">${d === 'today' ? 'Today' : 'Yesterday'}</button>`).join('')}</div>
-      <div class="cb-pop-body">${body}</div></div>`;
-  }
+  // ── Host: usage popup with ‹ date › navigation ──
+  const MAX_BACK = 6;
+  const arrow = pts => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="${pts}"/></svg>`;
+  let ov = null, back = 0, req = 0;
+  const $ = sel => ov.querySelector(sel);
   async function load(){
     const id = ++req;
-    paint('<div class="cb-empty">Loading…</div>');
-    let body;
+    $('[data-step="1"]').disabled = back >= MAX_BACK;
+    $('[data-step="-1"]').disabled = back <= 0;
+    $('.cb-pop-body').innerHTML = '<div class="cb-empty">Loading…</div>';
+    let body, day = null;
     try{
-      const { users } = await getJSON('/api/admin/usage?day=' + day);
-      const max = users.length ? users[0].seconds : 0;
-      body = users.length
-        ? users.map((u, i) => row(`${i + 1}. ${esc(u.name)}`, u.seconds, max)).join('')
-        : `<div class="cb-empty">No usage ${day}</div>`;
+      const d = await getJSON('/api/admin/usage?back=' + back);
+      day = d.day;
+      const max = d.users.length ? d.users[0].seconds : 0;
+      body = d.users.length
+        ? d.users.map((u, i) => `<div class="usage-row"><div class="usage-rank${i ? '' : ' first'}">${i + 1}</div><div class="usage-info"><div class="usage-line"><span>${esc(u.name)}</span><span>${long(u.seconds)}</span></div><div class="usage-bar"><i style="width:${Math.max(3, u.seconds / max * 100)}%"></i></div></div></div>`).join('')
+        : '<div class="cb-empty">No usage on this day</div>';
     }catch(e){ body = `<div class="cb-empty">${esc(e.message)}</div>`; }
-    if(id === req) paint(body);   // ignore a slower, older tab's reply
+    if(id !== req) return;   // ignore a slower, older day's reply
+    $('.usage-date b').textContent = day ? shortDate(day) : '—';
+    $('.usage-date span').textContent = !day ? '' : back === 0 ? 'Today' : weekday(day);
+    $('.cb-pop-body').innerHTML = body;
   }
   document.getElementById('nav-usage')?.addEventListener('click', ()=>{
     if(!ov){
       ov = document.createElement('div');
-      ov.className = 'cb-online-ov';
+      ov.className = 'cb-online-ov usage-ov';
+      // built once, so the arrows keep their place while days load
+      ov.innerHTML = `<div class="cb-pop"><div class="cb-pop-head"><b>📊 Student usage</b><button data-close aria-label="Close">✕</button></div>
+        <div class="usage-nav"><button type="button" data-step="1" aria-label="Previous day">${arrow('15 18 9 12 15 6')}</button>
+        <div class="usage-date" aria-live="polite"><b></b><span></span></div>
+        <button type="button" data-step="-1" aria-label="Next day">${arrow('9 18 15 12 9 6')}</button></div>
+        <div class="cb-pop-body"></div></div>`;
       ov.addEventListener('click', e => {
-        const t = e.target.closest('[data-day]');
-        if(t){ day = t.dataset.day; load(); }
+        const t = e.target.closest('[data-step]');
+        if(t){ back = Math.min(MAX_BACK, Math.max(0, back + Number(t.dataset.step))); load(); }
         else if(e.target === ov || e.target.closest('[data-close]')) ov.classList.remove('show');
       });
       document.body.appendChild(ov);
     }
-    day = 'today';
+    back = 0;
+    $('.usage-date b').textContent = '';
+    $('.usage-date span').textContent = '';
     ov.classList.add('show');
     load();
   });

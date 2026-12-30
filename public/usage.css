@@ -1,0 +1,32 @@
+/* ── App usage ─────────────────────────────────────────────── */
+.nav-usage{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:none;background:transparent;color:var(--ink);cursor:pointer;flex:none;-webkit-tap-highlight-color:transparent}
+.nav-usage:hover{opacity:.75}
+.usage-ov .cb-pop{width:min(360px,100%)}
+.usage-nav{display:flex;align-items:center;justify-content:space-between;margin:10px 10px 4px;padding:4px;border-radius:30px;background:var(--faint);flex:none}
+.usage-nav button{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:50%;border:1.5px solid var(--mid);background:var(--white);color:var(--ink);cursor:pointer;flex:none}
+.usage-nav button:disabled{opacity:.35;cursor:default}
+.usage-date{text-align:center}
+.usage-date b{display:block;min-height:1.4em;font-family:var(--serif);font-size:1.2rem}
+.usage-date span{display:block;min-height:1.3em;font-size:.68rem;color:var(--mid)}
+.usage-row{display:flex;align-items:center;gap:10px;padding:10px 6px}
+.usage-row+.usage-row{border-top:1px solid var(--line)}
+.usage-rank{display:flex;align-items:center;justify-content:center;width:30px;height:30px;flex:none;border-radius:50%;background:var(--faint);color:var(--ink);font-size:.78rem;font-weight:800}
+.usage-rank.first{background:var(--ink);color:var(--white)}
+.usage-info{flex:1;min-width:0}
+.usage-line{display:flex;justify-content:space-between;gap:8px;font-size:.8rem;font-weight:700;margin-bottom:6px}
+.usage-line span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.usage-line span:last-child{flex:none;font-weight:400;color:var(--mid)}
+.usage-bar{height:8px;border-radius:4px;background:var(--faint);overflow:hidden}
+.usage-bar i{display:block;height:100%;border-radius:4px;background:var(--ink)}
+.usage-total{text-align:center;margin:8px 0 18px}
+.usage-total b{display:block;font-family:var(--serif);font-size:2.3rem;color:var(--ink)}
+.usage-total span{font-size:.8rem;color:var(--mid)}
+.usage-chart{position:relative;height:180px}
+.usage-grid{position:absolute;left:0;right:34px;border-top:1px dashed var(--line)}
+.usage-grid em{position:absolute;right:-34px;top:-8px;font-style:normal;font-size:.66rem;color:var(--mid)}
+.usage-cols{position:absolute;left:0;right:34px;top:0;display:flex}
+.usage-col{position:relative;flex:1;height:175px;padding:0;border:none;background:none;cursor:pointer;font-family:inherit}
+.usage-col i{position:absolute;left:20%;right:20%;bottom:25px;border-radius:6px 6px 0 0;background:var(--mid);opacity:.4}
+.usage-col.on i{background:var(--ink);opacity:1}
+.usage-col span{position:absolute;left:0;right:0;bottom:2px;font-size:.66rem;color:var(--mid)}
+.usage-col.on span{color:var(--ink);font-weight:800}
