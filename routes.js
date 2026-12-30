@@ -7,7 +7,7 @@ const {
   User, PendingReg, UpdateReq, Notice, Schedule,
   LeaderboardEntry, ScoreLog, SessionEntry, ReportDB,
   PlannedTest, TestAttempt, TestPreset, SyllabusFolder, SyllabusWindow, Notification,
-  AppUsage,
+  AppUsage, TestTiming,
 } = require('./models');
 const { shared, txHost, getBackupWindow } = require('./ws');
 const { SessionBackup } = require('./models');
@@ -139,6 +139,25 @@ async function folderForTest(test) {
   const preset = await TestPreset.findById(test.presetId).select('folderId').lean();
   if (!preset?.folderId) return null;
   return SyllabusFolder.findById(preset.folderId).select('name locked').lean();
+}
+
+// ── TEST TIMING HELPERS ───────────────────────────────────────────────────────
+const TIMING_DEFAULTS = { regularCorrect: 3, regularWrong: 5, syllabusCorrect: 3, syllabusWrong: 5 };
+
+async function getTestTiming() {
+  const doc = await TestTiming.findOne({}).lean();
+  const out = {};
+  for (const [key, def] of Object.entries(TIMING_DEFAULTS))
+    out[key] = typeof doc?.[key] === 'number' ? doc[key] : def;
+  return out;
+}
+
+// The correct/wrong pause that applies to one test, based on its type.
+async function delaysForTest(test) {
+  const t = await getTestTiming();
+  return test.type === 'syllabus'
+    ? { correct: t.syllabusCorrect, wrong: t.syllabusWrong }
+    : { correct: t.regularCorrect,  wrong: t.regularWrong };
 }
 
 // ── PLANNED TEST HELPERS ──────────────────────────────────────────────────────
@@ -598,14 +617,14 @@ function initRoutes(app) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
-  // ── Host: who of a tag participated in the last 24 hours
+  // ── Host: who of a tag participated in the last 18 hours
   //    ?tag=10th&type=syllabus|regular ────────────────────────────────────────
   app.get('/api/admin/tag-participation', requireHost, async (req, res) => {
     try {
       const tag = String(req.query.tag || '');
       if (!VALID_TAGS.includes(tag)) return res.status(400).json({ error: 'Unknown tag' });
       const type = req.query.type === 'syllabus' ? 'syllabus' : 'regular';
-      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const since = new Date(Date.now() - 18 * 60 * 60 * 1000);
 
       const students = await User.find({ tags: tag, role: 'student' }).select('name username createdAt').lean();
       const ids = students.map(s => s._id);
@@ -953,6 +972,25 @@ function initRoutes(app) {
         { upsert: true, new: true },
       );
       res.json({ ok: true, fromTime: win.fromTime, toTime: win.toTime, isOpen: isSyllabusWindowOpen(win, resolveNow(req)) });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ── Host: get / set the answer-reveal waiting intervals ────────────────────
+  app.get('/api/test-timing', requireHost, async (req, res) => {
+    try { res.json(await getTestTiming()); }
+    catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  app.post('/api/test-timing', requireHost, async (req, res) => {
+    try {
+      const update = { updatedAt: new Date() };
+      for (const key of Object.keys(TIMING_DEFAULTS)) {
+        const v = req.body?.[key];
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 60)
+          return res.status(400).json({ error: 'Each value must be a number from 0 to 60 seconds' });
+        update[key] = v;
+      }
+      await TestTiming.findOneAndUpdate({}, update, { upsert: true, new: true });
+      res.json({ ok: true, ...(await getTestTiming()) });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
@@ -1358,6 +1396,7 @@ function initRoutes(app) {
         return res.json({
           test: { ...test, questions },
           attempt: { id: attempt._id, startedAt: attempt.startedAt, answers: attempt.answers, currentQIdx: attempt.currentQIdx, questionStartedAt: attempt.questionStartedAt },
+          delays: await delaysForTest(test),
           resuming: true,
         });
       }
@@ -1392,6 +1431,7 @@ function initRoutes(app) {
       res.json({
         test: { ...test, questions },
         attempt: { id: attempt._id, startedAt: attempt.startedAt, answers: attempt.answers, currentQIdx: attempt.currentQIdx, questionStartedAt: attempt.questionStartedAt },
+        delays: await delaysForTest(test),
         resuming: false,
       });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -1424,6 +1464,14 @@ function initRoutes(app) {
       }
       if (questionIdx >= 0 && questionIdx < attempt.answers.length) {
         attempt.answers[questionIdx] = (answer === null || answer === undefined) ? null : answer;
+      }
+      // While the answer reveal is on screen, push the next question's anchor
+      // past the pause so a long pause can't eat its time (or get the attempt
+      // swept as expired). /qstart replaces this with the real start time.
+      if (test?.timerType === 'perQuestion' && typeof answer === 'number' && questionIdx + 1 > attempt.currentQIdx) {
+        const d = await delaysForTest(test);
+        const wait = answer === test.questions[questionIdx]?.correct ? d.correct : d.wrong;
+        attempt.questionStartedAt = new Date(Date.now() + wait * 1000);
       }
       attempt.currentQIdx = Math.max(attempt.currentQIdx, questionIdx + 1);
       await attempt.save();

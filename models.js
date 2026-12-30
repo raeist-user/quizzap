@@ -221,6 +221,18 @@ const syllabusWindowSchema = new mongoose.Schema({
 });
 const SyllabusWindow = mongoose.model('SyllabusWindow', syllabusWindowSchema);
 
+// ── TEST TIMING (host "Customize panel") ──────────────────────────────────────
+// Single singleton document: how many seconds the answer reveal stays on screen
+// before a test moves to the next question.
+const testTimingSchema = new mongoose.Schema({
+  regularCorrect:  { type: Number, default: 3, min: 0, max: 60 },
+  regularWrong:    { type: Number, default: 5, min: 0, max: 60 },
+  syllabusCorrect: { type: Number, default: 3, min: 0, max: 60 },
+  syllabusWrong:   { type: Number, default: 5, min: 0, max: 60 },
+  updatedAt:       { type: Date, default: Date.now },
+});
+const TestTiming = mongoose.model('TestTiming', testTimingSchema);
+
 // ── NOTIFICATIONS (host-facing) ─────────────────────────────────────────────
 // Two kinds today: a student completing a syllabus round ('syllabus_attempt'),
 // and a student asking to retake one ('reattempt_request'). Kept as one
@@ -343,4 +355,5 @@ module.exports = {
   LeaderboardEntry, ScoreLog,
   SessionBackup, SessionEntry, ReportDB,
   PlannedTest, TestAttempt, TestPreset, SyllabusFolder, SyllabusWindow, Notification,
+  TestTiming,
 };
