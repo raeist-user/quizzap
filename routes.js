@@ -222,6 +222,52 @@ async function backfillAttemptLog() {
   } catch (e) { console.warn('[Leaderboard] backfill error:', e.message); }
 }
 
+// One-time import of live quizzes played before live answers were logged.
+// Wrong answers weren't stored then, so each past session counts the questions
+// asked in it (or, if the student left early, their score).
+// One session may have been saved more than once, so records of a student
+// within 30 minutes of each other are merged and the largest value is used.
+function pastLiveSessions(sessions, scores) {
+  const rows = [
+    ...sessions.map(s => ({ id: s._id, userId: s.userId, date: s.date, n: Math.max(s.total || 0, s.correct || 0) })),
+    ...scores.map(s => ({ id: s._id, userId: s.userId, date: s.date, n: s.score || 0 })),
+  ].sort((a, b) => String(a.userId).localeCompare(String(b.userId)) || a.date - b.date);
+  const out = [];
+  let cur = null, last = 0;
+  for (const r of rows) {
+    if (cur && String(cur.userId) === String(r.userId) && r.date - last <= 30 * 60 * 1000) {
+      cur.n = Math.max(cur.n, r.n);
+    } else {
+      cur = { id: r.id, userId: r.userId, date: r.date, n: r.n };
+      out.push(cur);
+    }
+    last = +r.date;
+  }
+  return out;
+}
+
+async function backfillLiveQuizzes() {
+  try {
+    const flags = mongoose.connection.db.collection('migrations');
+    // The cutoff is fixed on first run, so later (exactly logged) quizzes are never imported twice.
+    await flags.updateOne({ _id: 'liveAttempts' }, { $setOnInsert: { cutoff: new Date(), done: false } }, { upsert: true });
+    const flag = await flags.findOne({ _id: 'liveAttempts' });
+    if (flag.done) return;
+    const before = { date: { $lt: flag.cutoff } };
+    const [sessions, scores] = await Promise.all([SessionEntry.find(before).lean(), ScoreLog.find(before).lean()]);
+    for (const s of pastLiveSessions(sessions, scores)) {
+      const ops = [];
+      for (let qIdx = 0; qIdx < s.n; qIdx++) ops.push({ updateOne: {
+        filter: { attemptId: s.id, qIdx },
+        update: { $setOnInsert: { userId: s.userId, date: s.date } },
+        upsert: true,
+      } });
+      if (ops.length) await AttemptLog.bulkWrite(ops, { ordered: false });
+    }
+    await flags.updateOne({ _id: 'liveAttempts' }, { $set: { done: true } });
+  } catch (e) { console.warn('[Leaderboard] live backfill error:', e.message); }
+}
+
 // Scores whatever answers are on the attempt and marks it completed. Used both
 // for normal submissions and for server-side auto-submission of attempts whose
 // time ran out while the student was disconnected.
@@ -289,7 +335,7 @@ async function sweepExpiredAttempts() {
 
 // ── ROUTE REGISTRATION ────────────────────────────────────────────────────────
 function initRoutes(app) {
-  mongoose.connection.asPromise().then(backfillAttemptLog).catch(() => {});
+  mongoose.connection.asPromise().then(() => Promise.all([backfillAttemptLog(), backfillLiveQuizzes()])).catch(() => {});
   // Run every 20 s — frequent enough that a student can never sit on an
   // expired/unattended test for long, cheap enough not to matter at this scale.
   setInterval(sweepExpiredAttempts, 20 * 1000);
@@ -753,7 +799,7 @@ function initRoutes(app) {
     try {
       const period = req.query.period || 'all';
 
-      // Ranked by questions attempted in regular + syllabus tests.
+      // Ranked by questions attempted in tests + live quizzes.
       const now = new Date();
       let since = null;                       // 'all'
       if (period === 'today') {

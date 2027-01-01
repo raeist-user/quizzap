@@ -2,7 +2,7 @@
 
 const { WebSocketServer } = require('ws');
 const {
-  SessionBackup, LeaderboardEntry, ScoreLog, ReportDB,
+  SessionBackup, LeaderboardEntry, ScoreLog, ReportDB, AttemptLog,
 } = require('./models');
 
 const HOST_PASSWORD = process.env.HOST_PASSWORD || '2325';
@@ -643,6 +643,14 @@ function initWS(server) {
             if (elapsed > state.timerSeconds + 1.5) break;
           }
           state.answers[client.pid] = msg.idx;
+          // Count this live answer (right or wrong) on the leaderboard.
+          {
+            const p = state.participants[client.pid];
+            if (p?.userId && /^[a-f0-9]{24}$/i.test(String(p.userId))) {
+              AttemptLog.create({ attemptId: new AttemptLog.base.Types.ObjectId(), qIdx: 0, userId: p.userId, userName: p.name })
+                .catch(e => console.warn('[Leaderboard] live log error:', e.message));
+            }
+          }
           if (typeof msg.timeTaken === 'number' && msg.timeTaken >= 0)
             state.answerTimes[client.pid] = parseFloat(msg.timeTaken.toFixed(2));
           broadcast();
