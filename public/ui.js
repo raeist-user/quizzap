@@ -92,7 +92,7 @@ function landingHTML(){
     const tabDefs=[
       {id:'today',label:'📅 Today',sub:'Questions attempted today'},
       {id:'week', label:'📆 Week', sub:'Questions attempted in the last 7 days'},
-      {id:'all',  label:'🏆 All-time',sub:'All questions attempted in tests'},
+      {id:'all',  label:'🏆 All-time',sub:'All questions attempted in tests and live quizzes'},
     ];
     const activeDef=tabDefs.find(t=>t.id===homeLbTab);
     const tabBar=`<div style="display:flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:14px">
