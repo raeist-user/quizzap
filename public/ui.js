@@ -416,9 +416,7 @@ function availTestsHTML(){
       </div>
       ${trailing}
       ${isSyl&&reMsg?`<div class="notice n-bad" style="font-size:.72rem;margin-top:6px">${esc(reMsg)}</div>`:''}
-      ${!isSyl?`<div style="margin-top:8px;padding:6px 10px;background:var(--faint);border-radius:6px;font-size:.72rem;color:var(--mid);text-align:center">
-        🔒 Detailed review · <em>Coming soon</em>
-      </div>`:''}
+      ${!isSyl?`<button class="btn btn-sm at-review-btn" data-attempt-id="${a._id}" style="width:100%;justify-content:center;margin-top:8px;font-size:.75rem;background:#4338ca;border-color:#4338ca;color:#fff">🔍 View Details</button>`:''}
     </div>`;
   }
 
@@ -548,6 +546,41 @@ function testLbOverlayHTML(){
       ${subject?`<div style="font-size:.7rem;color:var(--mid)">📚 ${esc(subject)}</div>`:''}
     </div>
     <div style="flex:1;overflow-y:auto;padding:10px 12px">${body}</div>
+  </div>`;
+}
+
+/* ── Answer review (regular tests) ─────────────────────────────────────────── */
+function atReviewHTML(){
+  if(!atReview) return '';
+  const {loading,error,data} = atReview;
+  let body;
+  if(loading) body='<div style="padding:50px;text-align:center"><div class="spinner"></div></div>';
+  else if(error) body=`<div style="padding:40px 20px;text-align:center;color:var(--mid);font-size:.85rem">${esc(error)}<br>
+    <button class="btn btn-dark btn-sm at-review-btn" data-attempt-id="${atReview.id}" style="margin-top:12px">Retry</button></div>`;
+  else body=data.questions.map((q,i)=>{
+    const mine=data.answers[i] ?? null;
+    const status = mine===null ? ['Skipped','var(--mid)'] : mine===q.correct ? ['✓ Correct','#16a34a'] : ['✗ Wrong','#dc2626'];
+    const opts=q.options.map((o,j)=>{
+      const right=j===q.correct, picked=j===mine;
+      const look = right ? 'background:#dcfce7;border-color:#16a34a;color:#14532d'
+        : picked ? 'background:#fee2e2;border-color:#dc2626;color:#7f1d1d' : 'border-color:var(--line)';
+      const tag = picked ? 'Your answer' : right ? 'Correct answer' : '';
+      return `<div style="display:flex;gap:8px;align-items:center;border:1.5px solid;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:.88rem;${look}">
+        <strong>${'ABCD'[j]}</strong><span class="${urduCls(q)}" style="flex:1;min-width:0">${renderMath(o)}</span>
+        ${tag?`<span style="font-size:.65rem;font-weight:700;flex-shrink:0">${tag}</span>`:''}</div>`;
+    }).join('');
+    return `<div style="border:1.5px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;font-size:.72rem;font-weight:700;margin-bottom:6px">
+        <span style="color:var(--mid)">Question ${i+1}</span><span style="color:${status[1]}">${status[0]}</span></div>
+      <div class="${urduCls(q)}" style="font-weight:600;font-size:.95rem">${renderMath(q.text)}</div>
+      ${opts}</div>`;
+  }).join('');
+  return `<div style="position:fixed;inset:0;background:var(--white);z-index:560;display:flex;flex-direction:column">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-bottom:2px solid var(--line);background:var(--faint);flex-shrink:0">
+      <span style="font-weight:700;font-size:.95rem;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(data?.title||'Test details')}</span>
+      <button class="btn btn-ghost btn-sm" id="btn-at-review-close" style="flex-shrink:0">✕ Close</button>
+    </div>
+    <div id="at-review-body" style="flex:1;overflow-y:auto;padding:12px">${body}</div>
   </div>`;
 }
 
@@ -4292,6 +4325,8 @@ function attach(){
     el.addEventListener('click', ()=>openSylFolder(el.dataset.folderId));
     el.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openSylFolder(el.dataset.folderId); } });
   });
+  document.querySelectorAll('.at-review-btn').forEach(b=>b.addEventListener('click', ()=>openAttemptReview(b.dataset.attemptId)));
+  on('btn-at-review-close', ()=>{ atReview=null; render(); });
   on('btn-syl-retry', ()=>{
     sylLoadError=false; render();
     fetchSylWindow().then(()=>{ if(sylWindow?.isOpen) fetchSylTests(); });
@@ -5168,6 +5203,7 @@ function doDismissHome(){
   role=null; myName=null; myPid=null; showingProfile=false; prevMyScore=0; scoreGain=0; myLastAnswerTime=null; localAnswerTimes={}; cumulativeAnswerTimes={}; sessionCorrectTimes=[]; startTimerDisplay._lastStart=null; studentQCount=0; haltedTotalLabel=''; haltedTotalQuestions=0;
   // Wipe all LB caches so scores are fresh the next time the user opens the leaderboard
   todayLB=null; weekLB=null; allTimeLB=null;
+  atReview=null;
   lbFetched={today:null, week:null, all:null};
   lbErrors={today:null, week:null, all:null};
   sessionStorage.removeItem('qz_pid'); sessionStorage.removeItem(NAV_KEY);

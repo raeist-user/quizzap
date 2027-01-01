@@ -110,6 +110,7 @@ let sylSheetBusy = false;
 // Student: syllabus test list
 let atSection = 'chooser';          // 'chooser' | 'regular' | 'syllabus' — mirrors tbSection for students
 let sylLoadError = false;         // last syllabus load failed → show Retry
+let atReview = null;              // open answer review: { id, loading, error, data }
 let atLoadingId = null;           // test being opened (blocks double taps)
 let sylTests = null;                // fetched list (student, type=syllabus)
 let sylFolders = [];                // student: folders that hold ≥1 takeable test — [{ _id, name, locked, testCount }]
@@ -639,6 +640,16 @@ async function fetchMyAttempts(){
     myAttempts=d.attempts||[];
   }catch(e){ myAttempts=[]; }
   render();
+}
+
+async function openAttemptReview(id){
+  const mine = atReview = { id, loading:true, error:'', data:null };
+  render();
+  try{
+    mine.data = await getRetry('/api/my-attempts/'+id);
+  }catch(e){ mine.error = 'Could not load your answers. Check your internet and try again.'; }
+  mine.loading = false;
+  if(atReview===mine) render();   // ignore if closed meanwhile
 }
 
 // Per-test student leaderboard has been disabled — students see their own
@@ -1372,6 +1383,11 @@ function _injectTestOverlays(){
   syncEl('avail-tests-overlay-wrap', availTestsHTML());
   syncEl('at-test-wrap', atTest?atTestHTML():'');
   syncEl('test-lb-overlay-wrap', testLbOverlayHTML());
+  // Keep the reading position if something else re-renders while reviewing.
+  const _rvTop = document.getElementById('at-review-body')?.scrollTop || 0;
+  syncEl('at-review-wrap', atReviewHTML());
+  const _rv = document.getElementById('at-review-body');
+  if(_rv) _rv.scrollTop = _rvTop;
 }
 
 function _paintView(html){
