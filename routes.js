@@ -1699,6 +1699,18 @@ function initRoutes(app) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // ── Student: question-by-question review of my own submitted regular test ──
+  app.get('/api/my-attempts/:id', requireAuth, async (req, res) => {
+    try {
+      if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'Result not found' });
+      const attempt = await TestAttempt.findOne({ _id: req.params.id, userId: req.user.id, completed: true, archived: { $ne: true } }).lean();
+      const test = attempt && await PlannedTest.findById(attempt.testId).select('title type questions').lean();
+      if (!test) return res.status(404).json({ error: 'Result not found' });
+      if (test.type === 'syllabus') return res.status(403).json({ error: 'Review is only available for regular tests' });
+      res.json({ title: test.title, questions: test.questions, answers: attempt.answers });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // ── Student: per-test class leaderboard — DISABLED. Students no longer
   //    have access to per-test leaderboards; they see their own results only
   //    (see /api/my-attempts and the submit response). Route kept as a stub
