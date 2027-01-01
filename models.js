@@ -85,6 +85,18 @@ const scoreLogSchema = new mongoose.Schema({
 });
 const ScoreLog = mongoose.model('ScoreLog', scoreLogSchema);
 
+// ── ATTEMPT LOG (one doc per question answered in a test — drives leaderboard) ─
+// Kept separate from TestAttempt so deleting a test doesn't erase the counts.
+const attemptLogSchema = new mongoose.Schema({
+  attemptId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  qIdx:      { type: Number, required: true },
+  userId:    { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  userName:  { type: String },
+  date:      { type: Date, default: Date.now, index: true },
+});
+attemptLogSchema.index({ attemptId: 1, qIdx: 1 }, { unique: true });
+const AttemptLog = mongoose.model('AttemptLog', attemptLogSchema);
+
 // ── SESSION BACKUP ────────────────────────────────────────────────────────────
 const sessionBackupSchema = new mongoose.Schema({
   windowStart:  { type: Date, required: true, unique: true, index: true },
@@ -296,6 +308,8 @@ const testAttemptSchema = new mongoose.Schema({
   // (Legacy attempts with reattemptRequested=true and no status = pending.)
   reattemptStatus:      { type: String, enum: ['none','pending','accepted','rejected'], default: 'none' },
   reattemptResolvedAt:  { type: Date, default: null },
+  // Set once this attempt's answers are copied into AttemptLog (backfill).
+  attemptsLogged:       { type: Boolean, default: false },
   // Set when the host accepts a reattempt: the old result is kept for the
   // host's records but no longer counts as "the" attempt, so the student can
   // take the test again from scratch.
@@ -304,6 +318,7 @@ const testAttemptSchema = new mongoose.Schema({
 // One in-progress (or completed) attempt per student per test — fast lookup
 // for resume/rejoin checks on the available-tests list and on /take.
 testAttemptSchema.index({ testId: 1, userId: 1 });
+testAttemptSchema.index({ userId: 1, completed: 1 });
 const TestAttempt = mongoose.model('TestAttempt', testAttemptSchema);
 
 // ── QUESTION REPORTS ──────────────────────────────────────────────────────────
@@ -352,7 +367,7 @@ module.exports = {
   AppUsage,
   ChatMessage,
   User, PendingReg, UpdateReq, Notice, Schedule,
-  LeaderboardEntry, ScoreLog,
+  LeaderboardEntry, ScoreLog, AttemptLog,
   SessionBackup, SessionEntry, ReportDB,
   PlannedTest, TestAttempt, TestPreset, SyllabusFolder, SyllabusWindow, Notification,
   TestTiming,

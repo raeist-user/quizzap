@@ -5,7 +5,7 @@ const bcrypt   = require('bcryptjs');
 const mongoose = require('mongoose');
 const {
   User, PendingReg, UpdateReq, Notice, Schedule,
-  LeaderboardEntry, ScoreLog, SessionEntry, ReportDB,
+  LeaderboardEntry, ScoreLog, AttemptLog, SessionEntry, ReportDB,
   PlannedTest, TestAttempt, TestPreset, SyllabusFolder, SyllabusWindow, Notification,
   AppUsage, TestTiming,
 } = require('./models');
@@ -195,6 +195,33 @@ function perQuestionCatchup(test, attempt) {
   return { idx, qStart, expired: false };
 }
 
+// Records every answered question (right or wrong; skipped don't count).
+// Safe to call repeatedly: a question already logged keeps its original date.
+async function logAttempted(attempt, date = new Date()) {
+  const ops = [];
+  (attempt.answers || []).forEach((a, qIdx) => {
+    if (a === null || a === undefined) return;
+    ops.push({ updateOne: {
+      filter: { attemptId: attempt._id, qIdx },
+      update: { $setOnInsert: { userId: attempt.userId, userName: attempt.userName, date } },
+      upsert: true,
+    } });
+  });
+  if (ops.length) await AttemptLog.bulkWrite(ops, { ordered: false });
+}
+
+// Counts tests taken before this change. Resumes on next boot if interrupted.
+async function backfillAttemptLog() {
+  try {
+    const cursor = TestAttempt.find({ attemptsLogged: { $ne: true } })
+      .select('answers userId userName startedAt submittedAt').lean().cursor();
+    for await (const a of cursor) {
+      await logAttempted(a, a.submittedAt || a.startedAt);
+      await TestAttempt.updateOne({ _id: a._id }, { $set: { attemptsLogged: true } });
+    }
+  } catch (e) { console.warn('[Leaderboard] backfill error:', e.message); }
+}
+
 // Scores whatever answers are on the attempt and marks it completed. Used both
 // for normal submissions and for server-side auto-submission of attempts whose
 // time ran out while the student was disconnected.
@@ -214,6 +241,7 @@ async function finalizeAttempt(attempt, test, { auto = false } = {}) {
   attempt.submittedAt = new Date();
   attempt.autoSubmitted = auto;
   await attempt.save();
+  await logAttempted(attempt).catch(e => console.warn('[Leaderboard] log error:', e.message));
   // Notify the host whenever a student finishes a Syllabus Test round —
   // covers manual submit AND the auto-submit-on-timeout path, since both
   // pass through here.
@@ -261,6 +289,7 @@ async function sweepExpiredAttempts() {
 
 // ── ROUTE REGISTRATION ────────────────────────────────────────────────────────
 function initRoutes(app) {
+  mongoose.connection.asPromise().then(backfillAttemptLog).catch(() => {});
   // Run every 20 s — frequent enough that a student can never sit on an
   // expired/unattended test for long, cheap enough not to matter at this scale.
   setInterval(sweepExpiredAttempts, 20 * 1000);
@@ -540,6 +569,7 @@ function initRoutes(app) {
         User.findByIdAndDelete(uid),
         UpdateReq.deleteMany({ userId: uid }),
         LeaderboardEntry.deleteMany({ userId: uid }),
+        AttemptLog.deleteMany({ userId: uid }),
         SessionEntry.deleteMany({ userId: uid }),
       ]);
       console.log('[delete-user] Purged user:', uid, user.email);
@@ -723,44 +753,30 @@ function initRoutes(app) {
     try {
       const period = req.query.period || 'all';
 
-      // ── All-time: read from the cumulative LeaderboardEntry table ─────────
-      if (period === 'all') {
-        const raw = await LeaderboardEntry.find().sort({ totalScore: -1 }).lean();
-        return res.json({ leaderboard: raw.map(e => ({
-          userId:     String(e.userId),
-          userName:   e.userName || 'Unknown',
-          totalScore: e.totalScore || 0,
-          sessions:   e.sessionsPlayed || 0,
-        }))});
-      }
-
-      // ── Today / Week: aggregate ScoreLog entries within the date window ───
+      // Ranked by questions attempted in regular + syllabus tests.
       const now = new Date();
-      let since;
+      let since = null;                       // 'all'
       if (period === 'today') {
-        // Midnight of the current UTC day
+        // Midnight of the current UTC day (5:30 AM IST)
         since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-      } else {
-        // Rolling 7-day window
-        since = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+      } else if (period === 'week') {
+        since = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);   // rolling 7 days
       }
 
-      const agg = await ScoreLog.aggregate([
-        { $match: { date: { $gte: since } } },
-        { $group: {
-            _id:        '$userId',
-            totalScore: { $sum: '$score' },
-            userName:   { $last: '$userName' },
-            sessions:   { $sum: 1 },
-        }},
-        { $sort: { totalScore: -1 } },
+      const agg = await AttemptLog.aggregate([
+        ...(since ? [{ $match: { date: { $gte: since } } }] : []),
+        { $group: { _id: '$userId', total: { $sum: 1 }, userName: { $last: '$userName' } } },
+        { $sort: { total: -1, _id: 1 } },
       ]);
 
-      return res.json({ leaderboard: agg.map(e => ({
+      // Drop deleted accounts and show each student's current name.
+      const users = await User.find({ _id: { $in: agg.map(e => e._id) } }).select('name').lean();
+      const names = new Map(users.map(u => [String(u._id), u.name]));
+
+      return res.json({ leaderboard: agg.filter(e => names.has(String(e._id))).map(e => ({
         userId:     String(e._id),
-        userName:   e.userName || 'Unknown',
-        totalScore: e.totalScore || 0,
-        sessions:   e.sessions  || 1,
+        userName:   names.get(String(e._id)) || e.userName || 'Unknown',
+        totalScore: e.total,
       }))});
     } catch (e) {
       console.error('/api/leaderboard error:', e.message);
@@ -1279,9 +1295,16 @@ function initRoutes(app) {
         and.push(tagVisibleFilter(me?.tags || []));
       }
       if (and.length) query.$and = and;
-      const tests = await PlannedTest.find(query)
-        .select('title subject timerType timerValue questions createdAt sourceRepo availFrom availTo type' + (type === 'syllabus' ? ' presetId' : ''))
-        .lean();
+      // Count questions inside MongoDB: pulling every question of every active
+      // test just to count them made this list slower with each new test.
+      const tests = await PlannedTest.aggregate([
+        { $match: query },
+        { $project: {
+          title: 1, subject: 1, timerType: 1, timerValue: 1, createdAt: 1, sourceRepo: 1,
+          availFrom: 1, availTo: 1, type: 1, presetId: 1,
+          questionCount: { $size: { $ifNull: ['$questions', []] } },
+        } },
+      ]);
       // Which of these does this student already have an attempt on?
       // Regular: only unfinished ones matter (drives Start → Rejoin).
       // Syllabus: a syllabus test disappears from this list entirely the
@@ -1296,8 +1319,7 @@ function initRoutes(app) {
         .filter(t => type !== 'syllabus' || !completedSet.has(t._id.toString()))
         .map(t => ({
           ...t,
-          questionCount: t.questions?.length || 0,
-          questions: undefined,
+          presetId: type === 'syllabus' ? t.presetId : undefined,
           inProgress: inProgressSet.has(t._id.toString()),
         }));
 
@@ -1475,6 +1497,7 @@ function initRoutes(app) {
       }
       attempt.currentQIdx = Math.max(attempt.currentQIdx, questionIdx + 1);
       await attempt.save();
+      await logAttempted(attempt).catch(e => console.warn('[Leaderboard] log error:', e.message));
       res.json({ ok: true });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
