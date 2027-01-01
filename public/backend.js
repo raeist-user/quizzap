@@ -109,6 +109,8 @@ let sylSheetMsg = '';
 let sylSheetBusy = false;
 // Student: syllabus test list
 let atSection = 'chooser';          // 'chooser' | 'regular' | 'syllabus' — mirrors tbSection for students
+let sylLoadError = false;         // last syllabus load failed → show Retry
+let atLoadingId = null;           // test being opened (blocks double taps)
 let sylTests = null;                // fetched list (student, type=syllabus)
 let sylFolders = [];                // student: folders that hold ≥1 takeable test — [{ _id, name, locked, testCount }]
 let sylOpenFolderId = null;         // student: folder currently opened; null = top level
@@ -524,12 +526,33 @@ function localHHMM(){
   const d=new Date();
   return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
 }
+// fetch() has no time limit of its own: on a weak connection one stalled
+// request could leave a spinner up for minutes.
+async function fetchTimed(url, opts={}, ms=15000){
+  const c=new AbortController(), t=setTimeout(()=>c.abort(), ms);
+  try{
+    const r=await fetch(url, {...opts, signal:c.signal});
+    const body=await r.text();            // the time limit covers the download too
+    return { ok:r.ok, status:r.status, json:async()=>JSON.parse(body) };
+  } finally { clearTimeout(t); }
+}
+// Read-only requests: one automatic retry.
+async function getRetry(url){
+  const opts={headers:{Authorization:'Bearer '+authToken}};
+  for(let i=0;;i++){
+    try{
+      const r=await fetchTimed(url, opts);
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      return await r.json();
+    }catch(e){ if(i>=1) throw e; }
+  }
+}
 async function fetchSylWindow(){
   try{
-    const r=await fetch('/api/syllabus-window?localTime='+localHHMM(),{headers:{Authorization:'Bearer '+authToken}});
-    const d=await r.json();
+    const d=await getRetry('/api/syllabus-window?localTime='+localHHMM());
+    sylLoadError=false;
     sylWindow={ fromTime:d.fromTime||null, toTime:d.toTime||null, isOpen:!!d.isOpen };
-  }catch(e){ sylWindow=sylWindow||{ fromTime:null, toTime:null, isOpen:false }; }
+  }catch(e){ sylLoadError=true; }
   render();
 }
 async function fetchPresets(){
@@ -547,11 +570,11 @@ async function fetchPresets(){
 }
 async function fetchSylTests(){
   try{
-    const r=await fetch('/api/tests?type=syllabus',{headers:{Authorization:'Bearer '+authToken}});
-    const d=await r.json();
+    const d=await getRetry('/api/tests?type=syllabus');
+    sylLoadError=false;
     sylTests=d.tests||[];
     sylFolders=d.folders||[];
-  }catch(e){ sylTests=[]; sylFolders=[]; }
+  }catch(e){ sylLoadError=true; }
   // If the folder the student had open was locked or emptied meanwhile, send
   // them back to the top level instead of leaving them in a dead view.
   if(sylOpenFolderId && !sylFolders.some(f=>f._id===sylOpenFolderId && !f.locked)) sylOpenFolderId=null;
@@ -644,6 +667,7 @@ async function doSubmitTest(){
     if(wasSyllabus){ atSection='syllabus'; sylStudentTab='attempted'; }
     else { atSection='regular'; availTestsTab='attempted'; }
     availTestsOpen=true; // student lands directly on their own result card, no leaderboard
+    todayLB=null; weekLB=null; allTimeLB=null; // counts changed — refetch next time
     await fetchMyAttempts();
     if(wasSyllabus) fetchSylTests(); // refresh so the just-submitted card disappears from Available too
   }catch(e){

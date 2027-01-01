@@ -62,7 +62,7 @@ function landingHTML(){
       if(!lbData.length){
         return `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 20px;gap:10px;color:var(--mid)">
           <div style="font-size:2.4rem">🏆</div>
-          <span style="font-size:.84rem">No scores yet for this period</span></div>`;
+          <span style="font-size:.84rem">No questions attempted in this period</span></div>`;
       }
       const medals=['🥇','🥈','🥉'];
       const myId=String(currentUser?.id||'');
@@ -75,7 +75,7 @@ function landingHTML(){
         return `<div class="lb-row${isMe?' me':''}">
           <div class="score-rank" style="min-width:28px;text-align:center">${medal}</div>
           <div style="flex:1;font-weight:${nameWt};min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.userName||'—')}${youTag}</div>
-          <div style="display:flex;align-items:center;gap:4px;flex-shrink:0"><span class="score-pts">${e.totalScore||0}<span style="font-size:.7rem;font-weight:400;color:var(--mid)"> pts</span></span></div>
+          <div style="display:flex;align-items:center;gap:4px;flex-shrink:0"><span class="score-pts">${e.totalScore||0}<span style="font-size:.7rem;font-weight:400;color:var(--mid)"> Qs</span></span></div>
         </div>`;
       }).join('');
       if(myIdx===-1&&myId){
@@ -83,16 +83,16 @@ function landingHTML(){
           <div class="lb-row me" style="opacity:.7">
             <div class="score-rank" style="min-width:28px;text-align:center"><span style="font-size:.75rem;color:var(--mid)">—</span></div>
             <div style="flex:1;font-weight:700;min-width:0">${esc(currentUser.name||'—')} <span style="font-size:.68rem;font-weight:400;color:var(--mid)">← you · not ranked yet</span></div>
-            <div class="score-pts">0<span style="font-size:.7rem;font-weight:400;color:var(--mid)"> pts</span></div>
+            <div class="score-pts">0<span style="font-size:.7rem;font-weight:400;color:var(--mid)"> Qs</span></div>
           </div></div>`;
       }
       return rows;
     }
 
     const tabDefs=[
-      {id:'today',label:'📅 Today',sub:'Scores earned today'},
-      {id:'week', label:'📆 Week', sub:'Scores from the last 7 days'},
-      {id:'all',  label:'🏆 All-time',sub:'Cumulative scores across all sessions'},
+      {id:'today',label:'📅 Today',sub:'Questions attempted today'},
+      {id:'week', label:'📆 Week', sub:'Questions attempted in the last 7 days'},
+      {id:'all',  label:'🏆 All-time',sub:'All questions attempted in tests'},
     ];
     const activeDef=tabDefs.find(t=>t.id===homeLbTab);
     const tabBar=`<div style="display:flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin-bottom:14px">
@@ -327,6 +327,12 @@ function availTestsHTML(){
 
   function syllabusAvailableBody(){
     const winOpen = !!sylWindow?.isOpen;
+    if(sylLoadError && (!sylWindow || (winOpen && !sylTests))){
+      return `<div style="padding:40px 24px;text-align:center;color:var(--mid);font-size:.85rem">
+        Couldn't load. Check your internet and try again.<br>
+        <button class="btn btn-dark btn-sm" id="btn-syl-retry" style="margin-top:12px">Retry</button></div>`;
+    }
+    if(!sylWindow) return '<div style="padding:40px;text-align:center"><div class="spinner"></div></div>';
     if(!winOpen){
       return `<div style="padding:50px 24px;text-align:center;color:var(--mid)">
         <div style="font-size:2.2rem;margin-bottom:10px">🔒</div>
@@ -3025,7 +3031,7 @@ function buildRankCardHTML(){
   if(allTimeLB===null)
     return `<div class="pv-rank" id="profile-rank-card"><div class="pv-rank-num" style="color:var(--mid)">…</div><div class="pv-rank-info"><div class="pv-rank-t">All-Time Rank</div><div class="pv-rank-s">Loading leaderboard…</div></div></div>`;
   if(myEntry)
-    return `<div class="pv-rank" id="profile-rank-card"><div class="pv-rank-num">#${myRankAll}</div><div class="pv-rank-info"><div class="pv-rank-t">All-Time Rank</div><div class="pv-rank-s">of ${totalPlayers} players · ${totalPts} total pts</div></div><span class="pv-rank-ico">${medal}</span></div>`;
+    return `<div class="pv-rank" id="profile-rank-card"><div class="pv-rank-num">#${myRankAll}</div><div class="pv-rank-info"><div class="pv-rank-t">All-Time Rank</div><div class="pv-rank-s">of ${totalPlayers} players · ${totalPts} questions attempted</div></div><span class="pv-rank-ico">${medal}</span></div>`;
   return `<div class="pv-rank" id="profile-rank-card"><div class="pv-rank-num" style="color:var(--mid)">—</div><div class="pv-rank-info"><div class="pv-rank-t">All-Time Rank</div><div class="pv-rank-s">Not yet ranked on the leaderboard</div></div></div>`;
 }
 /* ── async profile data loader ─────────────────────────────────────────── */
@@ -4263,7 +4269,7 @@ function attach(){
     fetchAvailTests(); fetchMyAttempts();
   });
   on('btn-at-home-syllabus', ()=>{
-    availTestsOpen=true; atSection='syllabus'; sylStudentTab='available'; sylTests=null; sylFolders=[]; sylOpenFolderId=null; myAttempts=null; render();
+    availTestsOpen=true; atSection='syllabus'; sylStudentTab='available'; sylTests=null; sylLoadError=false; sylFolders=[]; sylOpenFolderId=null; myAttempts=null; render();
     fetchMyAttempts();
     fetchSylWindow().then(()=>{ if(sylWindow?.isOpen) fetchSylTests(); });
   });
@@ -4285,6 +4291,10 @@ function attach(){
   document.querySelectorAll('.syl-folder-open').forEach(el=>{
     el.addEventListener('click', ()=>openSylFolder(el.dataset.folderId));
     el.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); openSylFolder(el.dataset.folderId); } });
+  });
+  on('btn-syl-retry', ()=>{
+    sylLoadError=false; render();
+    fetchSylWindow().then(()=>{ if(sylWindow?.isOpen) fetchSylTests(); });
   });
   on('btn-syl-folder-back', ()=>{ sylOpenFolderId=null; render(); });
 
@@ -4308,11 +4318,13 @@ function attach(){
   // the now-renamed "Rejoin" button) — so closing the app, losing signal, or
   // switching devices can never reset the clock or wipe answers already given.
   document.querySelectorAll('.at-start-btn').forEach(btn=>btn.addEventListener('click',async()=>{
-    if(btn.disabled) return;
+    if(btn.disabled || atLoadingId) return;
     const testId = btn.dataset.testId;
+    const label = btn.textContent;
+    atLoadingId = testId; btn.disabled = true; btn.textContent = 'Loading…';
     try{
       const takeUrl = '/api/tests/'+testId+'/take' + (atSection==='syllabus' ? '?localTime='+localHHMM() : '');
-      const r = await fetch(takeUrl, {headers:{Authorization:'Bearer '+authToken}});
+      const r = await fetchTimed(takeUrl, {headers:{Authorization:'Bearer '+authToken}}, 20000);
       const data = await r.json();
       if(r.status===403){
         showToast(data.error||'This test is not available right now','neutral');
@@ -4406,7 +4418,11 @@ function attach(){
       requestAnimationFrame(atTimerRAF);
 
       render();
-    }catch(e){ showToast('Failed to load test','bad'); }
+    }catch(e){
+      showToast('Could not load the test — check your internet and tap again','bad');
+      btn.disabled = false; btn.textContent = label;
+    }
+    finally{ atLoadingId = null; }
   }));
 
   // ── Option tap — instant green/red reveal + sound (no network wait), then
